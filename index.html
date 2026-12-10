@@ -1,0 +1,250 @@
+<!DOCTYPE html>
+<html lang="pt-BR">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>NABEM Financeiro</title>
+<link rel="preconnect" href="https://fonts.googleapis.com"><link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link href="https://fonts.googleapis.com/css2?family=Inter+Tight:wght@600;700&family=Inter:wght@400;500;600&display=swap" rel="stylesheet">
+<style>
+/* VOICE: sober management tool, newspaper-graphics clarity. IDEA: the treasurer's ledger turned live board.
+   PICTURE: KPI row + diverging result bars per cost center. COLOUR/TYPE: transit card — deep green ground, lime-white, coral for losses; Inter Tight + Inter.
+   LAYOUT: green header band with nav; white working area, filters on top, tables right-aligned numbers. */
+:root{color-scheme:light dark;--bg:light-dark(#ffffff,#0d1714);--ink:light-dark(#10201c,#e8efe9);--mut:light-dark(#5a6b66,#9fb2ab);--line:light-dark(#dfe6e3,#24332f);--soft:light-dark(#f3f7f5,#15221e);--hd:#00463c;--lime:#e6f5c8;--pos:light-dark(#0f6b55,#7fd3b3);--neg:light-dark(#d24a35,#ff8a76);--coral:#ff6f59;--bar:light-dark(#00463c,#7fd3b3)}
+:root[data-theme=light]{color-scheme:light}:root[data-theme=dark]{color-scheme:dark}
+*{box-sizing:border-box;min-width:0}
+body{margin:0;background:var(--bg);color:var(--ink);font:16px/1.55 Inter,system-ui,sans-serif;overflow-x:clip}
+h1,h2,h3{font-family:"Inter Tight",Inter,sans-serif;line-height:1.1;margin:0;text-wrap:balance}
+.wrap{max-width:1240px;margin:0 auto;padding-inline:max(4vw,16px)}
+.num{text-align:right;font-variant-numeric:tabular-nums;white-space:nowrap}
+.neg{color:var(--neg)}.pos{color:var(--pos)}.mut{color:var(--mut)}
+button,select,input{font:inherit;font-size:16px;color:inherit}
+:focus-visible{outline:3px solid var(--coral);outline-offset:2px}
+@media (prefers-reduced-motion:reduce){*,*::before,*::after{animation:none!important;transition:none!important}}
+</style>
+</head>
+<body class="anon">
+<style>
+header{background:var(--hd);color:#fff}
+.top{display:flex;flex-wrap:wrap;gap:8px 24px;align-items:baseline;justify-content:space-between;padding-top:20px}
+.brand{font:700 22px/1.1 "Inter Tight",sans-serif;letter-spacing:-.01em}.brand span{color:var(--lime);font-weight:600}
+.status{font-size:14px;color:#cfe3da;display:flex;gap:6px 14px;flex-wrap:wrap;align-items:center}
+.status b{color:var(--lime);font-weight:600}
+.dot{width:8px;height:8px;border-radius:50%;background:var(--lime);display:inline-block}
+.dot.off{background:#f2c14e}
+nav{display:flex;gap:4px;overflow-x:auto;padding-top:14px;scrollbar-width:none}
+nav a{flex:none;color:#d7e9e1;text-decoration:none;padding:12px 16px;border-radius:10px 10px 0 0;font-weight:500;font-size:15px;min-height:44px}
+nav a:hover{color:#fff;background:#0b5a4d}
+nav a[aria-current=page]{background:var(--bg);color:var(--ink);font-weight:600}
+.status .out{background:transparent;border:1px solid #6f9a8c;color:#fff;border-radius:8px;padding:4px 10px;font-size:13px;cursor:pointer;min-height:32px}
+body.anon nav,body.anon main .view{display:none!important}
+#v-login{display:none;max-width:440px;margin:40px auto}body.anon #v-login{display:block}
+#v-login label{display:grid;gap:4px;font-size:14px;color:var(--mut);font-weight:500;margin-bottom:14px}
+#v-login input{min-height:44px;border:1px solid var(--line);border-radius:10px;padding:8px 12px;background:var(--bg)}
+@media print{header,nav,.filters,#r-copy,#r-csv,#r-print{display:none!important}main{padding:0}.view[hidden]{display:none}tr.cat td:first-child::before{content:""}}
+</style>
+<header>
+  <div class="wrap">
+    <div class="top">
+      <div class="brand">NABEM <span>Financeiro</span></div>
+      <div class="status" id="status"><span class="dot"></span><span>Carregando a base…</span></div>
+    </div>
+    <nav id="nav" aria-label="Seções">
+      <a href="#painel">Painel</a>
+      <a href="#comparativo">Comparativo entre anos</a>
+      <a href="#relatorio">Relatório por centro</a>
+      <a href="#lancamentos">Lançamentos</a>
+      <a href="#carregar">Carregar dados</a>
+    </nav>
+  </div>
+</header>
+
+<style>
+main{padding-block:28px 64px}
+.view[hidden]{display:none}
+.lead{display:flex;flex-wrap:wrap;justify-content:space-between;gap:16px;align-items:flex-end;margin-bottom:20px}
+.lead h1{font-size:clamp(26px,3.4vw,40px);max-width:24ch}
+.lead p{margin:6px 0 0;color:var(--mut);max-width:70ch}
+.filters{display:flex;flex-wrap:wrap;gap:10px 14px;align-items:flex-end}
+.filters label{display:grid;gap:4px;font-size:13px;color:var(--mut);font-weight:500}
+select,input[type=search]{min-height:44px;border:1px solid var(--line);background:var(--bg);border-radius:10px;padding:8px 12px;max-width:100%}
+select{padding-right:32px}
+.btn{min-height:44px;padding:10px 16px;border-radius:10px;border:1px solid var(--line);background:var(--bg);cursor:pointer;font-weight:600}
+.btn:hover{background:var(--soft)}
+.btn.pri{background:var(--hd);border-color:var(--hd);color:#fff}.btn.pri:hover{background:#0b5a4d}
+.btn[disabled]{opacity:.5;cursor:not-allowed}
+.kpis{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,220px),1fr));border-top:2px solid var(--ink);margin-bottom:8px}
+.kpi{padding:14px 18px 16px 0;border-bottom:1px solid var(--line)}
+.kpi h3{font:600 13px/1.3 Inter,sans-serif;color:var(--mut)}
+.kpi .v{font:700 clamp(24px,2.6vw,32px)/1.15 "Inter Tight",sans-serif;margin-top:6px;font-variant-numeric:tabular-nums;white-space:nowrap}
+.kpi .d{font-size:13px;color:var(--mut);margin-top:4px}
+.kpis.sm .v{font-size:clamp(20px,2vw,24px)}
+.grid2{display:grid;grid-template-columns:minmax(0,1.25fr) minmax(0,1fr);gap:24px 40px;margin-top:32px}
+@media(max-width:900px){.grid2{grid-template-columns:minmax(0,1fr)}}
+section h2{font-size:21px;margin-bottom:4px}
+section .sub{font-size:14px;color:var(--mut);margin:0 0 14px}
+.card{border-top:2px solid var(--ink);padding-top:14px}
+</style>
+
+<style>
+.bars{display:grid;gap:2px}
+.br{display:grid;grid-template-columns:minmax(0,15em) minmax(0,1fr) 7.5em;gap:10px;align-items:center;font-size:14px;padding:4px 0;border-bottom:1px solid var(--line)}
+.br .n{overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.trk{position:relative;height:16px}
+.trk i{position:absolute;top:0;bottom:0;border-radius:3px;background:var(--bar)}
+.trk i.ng{background:var(--neg)}
+.trk.dv::before{content:"";position:absolute;left:50%;top:-4px;bottom:-4px;border-left:1px solid var(--mut)}
+@media(max-width:600px){.br{grid-template-columns:minmax(0,1fr) 6.5em}.br .trk{grid-column:1/-1;order:3}}
+table{border-collapse:collapse;width:100%;font-size:14px}
+th{font-weight:600;text-align:left;color:var(--mut);font-size:13px;padding:8px 10px;border-bottom:2px solid var(--ink);white-space:nowrap}
+th.num{text-align:right}
+th[data-k]{cursor:pointer}th[data-k]:hover{color:var(--ink)}
+td{padding:8px 10px;border-bottom:1px solid var(--line);vertical-align:top}
+tr.tot td{font-weight:700;border-top:2px solid var(--ink);border-bottom:0}
+.scroll{overflow-x:auto}
+tr.cat{cursor:pointer}tr.cat:hover td{background:var(--soft)}
+tr.cat td:first-child::before{content:"▸ ";color:var(--mut)}tr.cat.open td:first-child::before{content:"▾ "}
+tr.sub td{background:var(--soft);font-size:13px}
+.tag{display:inline-block;font-size:12px;padding:1px 8px;border-radius:99px;background:var(--soft);color:var(--mut);white-space:nowrap}
+.note{font-size:13px;color:var(--mut);margin-top:10px}
+.pager{display:flex;gap:10px;align-items:center;justify-content:flex-end;margin-top:12px;font-size:14px;flex-wrap:wrap}
+@media(max-width:600px){table{font-size:13px}.stack thead{display:none}.stack tr{display:grid;padding-block:10px}.stack td{display:flow-root;border:0;padding:3px 0;padding-inline-start:8em;text-align:start}.stack td::before{content:attr(data-l);float:inline-start;width:7.5em;margin-inline-start:-8em;white-space:normal;color:var(--mut)}.stack td:empty{display:none}}
+</style>
+
+<main class="wrap">
+<section id="v-login" class="card">
+  <h1 style="font-size:30px;margin-bottom:6px">Entrar</h1>
+  <p class="mut" style="margin:0 0 18px">Use o e-mail liberado pela administração do NABEM. No primeiro acesso, escolha uma senha e clique em <b>Criar acesso</b>.</p>
+  <form id="lg-form">
+    <label>E-mail<input type="email" id="lg-email" autocomplete="username" required></label>
+    <label>Senha<input type="password" id="lg-pass" autocomplete="current-password" minlength="6" required></label>
+    <div style="display:flex;gap:10px;flex-wrap:wrap"><button class="btn pri" type="button" id="lg-in">Entrar</button><button class="btn" type="button" id="lg-up">Criar acesso</button></div>
+  </form>
+  <div id="lg-msg" style="margin-top:12px"></div>
+</section>
+
+<!-- PAINEL -->
+<div class="view" id="v-painel">
+  <div class="lead">
+    <div><h1 id="p-title">Painel financeiro</h1><p id="p-sub">Receitas, despesas e resultado do ano. Nota Fiscal Paulista e aplicações no banco ficam fora do resultado.</p></div>
+    <div class="filters">
+      <label>Ano<select id="p-ano"></select></label>
+      <label>Centro de custo<select id="p-cc"></select></label>
+    </div>
+  </div>
+  <div class="kpis" id="p-k1"></div>
+  <div class="kpis sm" id="p-k2"></div>
+  <div class="grid2">
+    <section class="card"><h2>Resultado por centro de custo</h2><p class="sub">Receitas − despesas de cada centro no ano. À direita da linha, sobra; à esquerda, falta.</p><div class="bars" id="p-cc-bars"></div></section>
+    <div>
+      <section class="card"><h2>Maiores despesas por categoria</h2><p class="sub" id="p-dsub"></p><div class="bars" id="p-desp"></div></section>
+      <section class="card" style="margin-top:32px"><h2>Maiores receitas por categoria</h2><p class="sub" id="p-rsub"></p><div class="bars" id="p-rec"></div></section>
+    </div>
+  </div>
+</div>
+
+<!-- COMPARATIVO -->
+<div class="view" id="v-comparativo" hidden>
+  <div class="lead">
+    <div><h1 id="c-title">Comparativo entre anos</h1><p>Resultado do ano = receitas − despesas. Em despesas, variação positiva significa que se gastou menos.</p></div>
+    <div class="filters">
+      <label>Ano base<select id="c-a"></select></label>
+      <label>Comparar com<select id="c-b"></select></label>
+    </div>
+  </div>
+  <section class="card"><h2>1. Resumo geral</h2><p class="sub">Todos os centros de custo.</p><div class="scroll"><table id="c-res"></table></div></section>
+  <section class="card" style="margin-top:36px"><h2>2. Resultado por centro de custo</h2><p class="sub">Clique no título de uma coluna para ordenar.</p><div class="scroll"><table id="c-cc"></table></div></section>
+  <section class="card" style="margin-top:36px"><h2>3. Maiores variações por categoria</h2><p class="sub">As 15 maiores variações em valor absoluto.</p><div class="scroll"><table id="c-cat"></table></div></section>
+</div>
+
+<!-- RELATORIO -->
+<div class="view" id="v-relatorio" hidden>
+  <div class="lead">
+    <div><h1 id="r-title">Relatório por centro de custo</h1><p id="r-sub"></p></div>
+    <div class="filters">
+      <label>Centro de custo<select id="r-cc"></select></label>
+      <label>Ano do detalhamento<select id="r-ano"></select></label>
+      <button class="btn" id="r-copy" type="button">Copiar para o Excel</button>
+      <button class="btn" id="r-csv" type="button">Baixar CSV</button>
+      <button class="btn" id="r-print" type="button">Imprimir</button>
+    </div>
+  </div>
+  <section class="card"><h2>Resumo comparativo</h2><p class="sub" id="r-rsub"></p><div class="scroll"><table id="r-res"></table></div></section>
+  <section class="card" style="margin-top:36px"><h2>Detalhamento por categoria</h2><p class="sub">Clique numa categoria para ver os lançamentos.</p><div class="scroll"><table id="r-det" class="stack"></table></div></section>
+</div>
+
+<!-- LANCAMENTOS -->
+<div class="view" id="v-lancamentos" hidden>
+  <div class="lead">
+    <div><h1>Lançamentos</h1><p>A base completa, já com centro de custo, categoria, natureza e ano em cada linha.</p></div>
+  </div>
+  <div class="filters" style="margin-bottom:18px">
+    <label style="flex:1 1 220px">Buscar na descrição ou categoria<input type="search" id="l-q" placeholder="Ex.: SABESP, aluguel, 5050"></label>
+    <label>Ano<select id="l-ano"></select></label>
+    <label>Centro de custo<select id="l-cc"></select></label>
+    <label>Natureza<select id="l-nat"></select></label>
+    <button class="btn" id="l-copy" type="button">Copiar</button>
+    <button class="btn" id="l-csv" type="button">Baixar CSV</button>
+  </div>
+  <div class="kpis sm" id="l-k"></div>
+  <div class="scroll"><table id="l-tab" class="stack"></table></div>
+  <div class="pager" id="l-pg"></div>
+</div>
+
+<!-- CARREGAR -->
+<style>
+.drop{display:block;margin-top:6px;border:2px dashed var(--line);border-radius:14px;padding:32px 20px;text-align:center;background:var(--soft);cursor:pointer}
+.drop.over{border-color:var(--hd);background:light-dark(#e6f5c8,#1d3a2f)}
+.drop strong{display:block;font:700 20px/1.2 "Inter Tight",sans-serif;margin-bottom:6px}
+.msg{border-left:4px solid var(--coral);padding:10px 14px;background:var(--soft);margin:12px 0;font-size:14px}
+.msg.ok{border-color:var(--pos)}
+.cols{display:grid;grid-template-columns:minmax(0,1fr) minmax(0,1fr);gap:24px 40px}
+@media(max-width:900px){.cols{grid-template-columns:minmax(0,1fr)}}
+ol.how{padding-left:20px;margin:0;font-size:15px}ol.how li{margin-bottom:8px}
+.hist li{padding:8px 0;border-bottom:1px solid var(--line);font-size:14px;list-style:none}.hist{padding:0;margin:0}
+</style>
+<div class="view" id="v-carregar" hidden>
+  <div class="lead"><div><h1>Carregar dados</h1><p>Traga os números direto do Conta Azul ou envie a planilha. Antes de trocar a base, o aplicativo mostra uma prévia por ano e só troca depois que você confirmar.</p></div></div>
+  <div class="cols">
+    <section class="card">
+      <h2>Direto do Conta Azul</h2>
+      <p class="sub">Busca 2 anos de uma vez (o ano atual e o anterior) no relatório <i>Análise por centros de custo</i>, por vencimento.</p>
+      <ol class="how">
+        <li>Uma única vez: arraste o botão abaixo para a barra de favoritos do Chrome. Se preferir, use <b>Copiar código</b> e crie um favorito colando o código no campo do endereço (URL).<br>
+          <a class="btn pri" id="u-bm" href="#carregar" style="display:inline-block;margin:8px 8px 0 0;text-decoration:none">NABEM ← Conta Azul</a><button class="btn" type="button" id="u-bmc" style="margin-top:8px">Copiar código</button></li>
+        <li>Abra o Conta Azul já com seu login feito e clique no favorito. Uma janelinha mostra o andamento; no fim, clique em <b>Copiar dados</b>.</li>
+        <li>Volte aqui, clique na caixa abaixo e cole (Ctrl+V).</li>
+      </ol>
+      <textarea id="u-paste" rows="3" placeholder="Cole aqui os dados copiados do Conta Azul (Ctrl+V)" style="width:100%;margin-top:12px;min-height:88px;border:2px dashed var(--line);border-radius:12px;padding:12px;background:var(--soft);font:inherit;font-size:16px;resize:vertical"></textarea>
+      <p class="note">A tarefa agendada no Claude pode fazer esses mesmos passos sozinha pelo seu Chrome.</p>
+    </section>
+    <section class="card">
+      <h2>Enviar planilha</h2>
+      <p class="sub">Excel (.xlsx). Os anos que vierem no arquivo substituem os mesmos anos da base; os outros anos continuam como estão.</p>
+      <label class="drop" id="u-drop"><strong>Escolher ou arrastar a planilha aqui</strong><span class="mut">RECEITAS E DESPESAS NABEM.xlsx ou exportação do Conta Azul</span>
+        <input type="file" id="u-file" accept=".xlsx,.xlsm,.xls" hidden></label>
+    </section>
+  </div>
+  <div id="u-prev" style="margin-top:8px"></div>
+  <div class="cols" style="margin-top:36px">
+    <section class="card"><h2>Base em uso</h2><div id="u-base" style="margin-top:10px"></div></section>
+    <section class="card"><h2>Histórico de cargas</h2><ul class="hist" id="u-hist"><li class="mut">Nenhuma carga registrada ainda.</li></ul></section>
+  </div>
+  <section class="card" style="margin-top:36px">
+    <h2>Formatos aceitos</h2>
+    <ol class="how" style="margin-top:10px">
+      <li><b>Conta Azul (automático)</b>: dados copiados pelo favorito <i>NABEM ← Conta Azul</i> ou pela tarefa agendada. É o mesmo relatório <i>Análise por centros de custo</i>, filtrado por vencimento, com um ano em cada bloco.</li>
+      <li><b>Planilha NABEM</b>: aba <i>FONTE DE DADOS</i> com um bloco por ano, cada um com o título <i>ANO DE 2026</i> na linha 1 e as colunas Centro de custo, Categoria, Descrição da parcela, Valor, AV %, Valor em aberto, Valor vencido e Valor baixado (líquido). A leitura de cada bloco para na linha <i>Total geral</i>.</li>
+      <li><b>Relatório exportado do Conta Azul em Excel</b>: no formato de colunas acima (um ano só) ou no formato em árvore (centro → categoria → parcelas). Você escolhe o ano na prévia.</li>
+      <li>Regras de natureza, iguais às da planilha: centro <i>Banco e Aplicações</i> = aplicação financeira; valores positivos de <i>Nota Fiscal Paulista</i> = receita de nota fiscal; os demais positivos são receita e os negativos, despesa.</li>
+    </ol>
+  </section>
+</div>
+</main>
+
+<script src="https://cdnjs.cloudflare.com/ajax/libs/xlsx/0.18.5/xlsx.full.min.js" defer></script>
+<script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2.45.4/dist/umd/supabase.js" defer></script>
+<script src="config.js" defer></script>
+<script src="app.js" defer></script>
+</body>
+</html>

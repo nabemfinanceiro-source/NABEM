@@ -1,0 +1,38 @@
+# NABEM Financeiro
+
+Aplicativo web de receitas e despesas do NABEM, por centro de custo. Ele substitui as abas da planilha *RECEITAS E DESPESAS NABEM*:
+
+| Tela | Aba da planilha |
+|---|---|
+| Painel | Painel Financeiro |
+| Comparativo entre anos | Comparativo 2025 x 2026 |
+| Relatório por centro | Relatório Centro de Custo (com Copiar para o Excel, CSV e Imprimir) |
+| Lançamentos | Painel Financeiro (Calc) |
+| Carregar dados | FONTE DE DADOS (Conta Azul automático ou envio da planilha) |
+
+- **Site:** arquivos estáticos (`index.html`, `app.js`, `config.js`), publicados pelo GitHub Pages.
+- **Dados:** Supabase, no projeto `nabem-financeiro` (região São Paulo). A estrutura do banco está em `supabase/migrations/`.
+- **Segurança:** entra quem tiver login e estiver na tabela `membros`. Só o papel `editor` troca a base, pela função `substituir_anos`, que troca os anos enviados de uma vez e registra a carga em `cargas`. A chave em `config.js` é a chave publicável do Supabase, que pode ficar no código.
+
+## Como colocar no ar (uma vez)
+
+1. **GitHub Pages:** no repositório, abra *Settings → Pages → Build and deployment*, escolha *Deploy from a branch*, depois *main* e */ (root)*, e salve. O endereço será `https://nabemfinanceiro-source.github.io/NABEM/`.
+2. **Supabase → Authentication → URL Configuration:** coloque o endereço acima em *Site URL* e em *Redirect URLs*, para o link do e-mail de confirmação voltar para o aplicativo.
+3. **Primeiro acesso:** abra o site, digite o e-mail liberado e uma senha, clique em *Criar acesso* e confirme pelo e-mail. Depois disso é só entrar.
+4. **Primeira carga:** em *Carregar dados*, traga os números do Conta Azul ou envie a planilha.
+
+## Liberar pessoas
+
+No Supabase, abra *SQL Editor* e rode:
+
+```sql
+insert into public.membros (email, papel) values ('pessoa@exemplo.com', 'leitor');   -- só consulta
+insert into public.membros (email, papel) values ('pessoa2@exemplo.com', 'editor');  -- pode carregar dados
+delete from public.membros where email = 'pessoa@exemplo.com';                       -- tirar o acesso
+```
+
+## Dados do Conta Azul
+
+`extrator.js` (minificado em `extrator.min.js`) roda dentro do Conta Azul, já logado, pelo favorito *NABEM ← Conta Azul* da tela *Carregar dados*. Ele gera o relatório *Análise por centros de custo*, por vencimento, do ano atual e do anterior, e agrupa os lançamentos por centro, categoria e descrição, como na aba FONTE DE DADOS. Depois é só clicar em *Copiar dados* e colar (Ctrl+V) no aplicativo.
+
+Regras de natureza, iguais às da planilha: o centro *Banco e Aplicações* é aplicação financeira; os valores positivos de *Nota Fiscal Paulista* são receita de nota fiscal; os demais positivos são receita e os negativos, despesa.
