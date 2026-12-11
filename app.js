@@ -401,7 +401,7 @@ function onPaste(txt) {
   } catch (e) { box.innerHTML = `<div class="msg">Não consegui ler os dados colados (${esc(e.message || e)}). Copie de novo no Conta Azul.</div>`; }
 }
 let bmCode = '';
-fetch('extrator.min.js').then(r => r.text()).then(c => { bmCode = 'javascript:' + encodeURIComponent(c.trim()); $('u-bm').href = bmCode; }).catch(() => {});
+fetch('extrator.min.js?v=2').then(r => r.text()).then(c => { bmCode = 'javascript:' + encodeURIComponent(c.trim()); $('u-bm').href = bmCode; }).catch(() => {});
 
 // ---------- CARREGAR: tela ----------
 function renderBase() {
