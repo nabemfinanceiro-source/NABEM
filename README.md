@@ -7,6 +7,7 @@ Aplicativo web de receitas e despesas do NABEM, por centro de custo. Ele substit
 | Painel | Painel Financeiro |
 | Comparativo entre anos | Comparativo 2025 x 2026 |
 | Relatório por centro | Relatório Centro de Custo (com Copiar para o Excel, CSV e Imprimir) |
+| Relatório mensal | Novo: receitas, despesas e resultado por mês, e despesas por categoria mês a mês (expansível até cada descrição) |
 | Lançamentos | Painel Financeiro (Calc) |
 | Carregar dados | FONTE DE DADOS (Conta Azul automático ou envio da planilha) |
 
@@ -33,6 +34,6 @@ delete from public.membros where email = 'pessoa@exemplo.com';                  
 
 ## Dados do Conta Azul
 
-`extrator.js` (minificado em `extrator.min.js`) roda dentro do Conta Azul, já logado, pelo favorito *NABEM ← Conta Azul* da tela *Carregar dados*. Ele gera o relatório *Análise por centros de custo*, por vencimento, do ano atual e do anterior, e agrupa os lançamentos por centro, categoria e descrição, como na aba FONTE DE DADOS. Depois é só clicar em *Copiar dados* e colar (Ctrl+V) no aplicativo.
+`extrator.js` (minificado em `extrator.min.js`) roda dentro do Conta Azul, já logado, pelo favorito *NABEM ← Conta Azul* da tela *Carregar dados*. Ele gera o relatório *Análise por centros de custo*, por vencimento, do ano atual e do anterior, e agrupa os lançamentos por centro, categoria, descrição e mês de vencimento. O botão *Enviar para o NABEM Financeiro* manda os dados direto para o aplicativo, que mostra a prévia. Se o navegador bloquear o envio, use *Copiar dados* e cole (Ctrl+V) em *Carregar dados*. A planilha não tem datas: lançamentos que vierem dela aparecem como "Sem mês" no relatório mensal.
 
 Regras de natureza, iguais às da planilha: o centro *Banco e Aplicações* é aplicação financeira; os valores positivos de *Nota Fiscal Paulista* são receita de nota fiscal; os demais positivos são receita e os negativos, despesa.

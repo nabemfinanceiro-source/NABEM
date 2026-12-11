@@ -41,7 +41,7 @@ body.anon nav,body.anon main .view{display:none!important}
 #v-login{display:none;max-width:440px;margin:40px auto}body.anon #v-login{display:block}
 #v-login label{display:grid;gap:4px;font-size:14px;color:var(--mut);font-weight:500;margin-bottom:14px}
 #v-login input{min-height:44px;border:1px solid var(--line);border-radius:10px;padding:8px 12px;background:var(--bg)}
-@media print{header,nav,.filters,#r-copy,#r-csv,#r-print{display:none!important}main{padding:0}.view[hidden]{display:none}tr.cat td:first-child::before{content:""}}
+@media print{header,nav,.filters,#m-ca-msg,.mbars,.leg{display:none!important}main{padding:0}.view[hidden]{display:none}tr.cat td:first-child::before{content:""}}
 </style>
 <header>
   <div class="wrap">
@@ -53,6 +53,7 @@ body.anon nav,body.anon main .view{display:none!important}
       <a href="#painel">Painel</a>
       <a href="#comparativo">Comparativo entre anos</a>
       <a href="#relatorio">Relatório por centro</a>
+      <a href="#mensal">Relatório mensal</a>
       <a href="#lancamentos">Lançamentos</a>
       <a href="#carregar">Carregar dados</a>
     </nav>
@@ -173,6 +174,43 @@ tr.sub td{background:var(--soft);font-size:13px}
   <section class="card" style="margin-top:36px"><h2>Detalhamento por categoria</h2><p class="sub">Clique numa categoria para ver os lançamentos.</p><div class="scroll"><table id="r-det" class="stack"></table></div></section>
 </div>
 
+<!-- MENSAL -->
+<style>
+.mbars{display:grid;grid-template-columns:repeat(auto-fit,minmax(54px,1fr));gap:6px;align-items:end;margin:18px 0 8px}
+.mb{display:grid;gap:4px;justify-items:center;font-size:12px;color:var(--mut)}
+.mb b{font-weight:600;color:var(--ink);white-space:nowrap;font-size:12px}
+.mbp{height:120px;width:100%;display:flex;gap:3px;align-items:flex-end;justify-content:center}
+.mbp i{display:block;width:40%;max-width:18px;border-radius:3px 3px 0 0;min-height:1px}
+.mbp i.r{background:var(--bar);opacity:.35}.mbp i.d{background:var(--neg)}
+.leg{display:flex;gap:16px;font-size:13px;color:var(--mut)}.leg i{display:inline-block;width:10px;height:10px;border-radius:2px;margin-right:6px;vertical-align:-1px}
+#m-det td,#m-det th,#m-res td,#m-res th{padding:7px 8px}
+#m-det td:first-child{min-width:16em}
+</style>
+<div class="view" id="v-mensal" hidden>
+  <div class="lead">
+    <div><h1 id="m-title">Relatório mensal</h1><p id="m-sub"></p></div>
+    <div class="filters">
+      <label>Ano<select id="m-ano"></select></label>
+      <label>Centro de custo<select id="m-cc"></select></label>
+      <button class="btn pri" id="m-ca" type="button">Buscar no Conta Azul</button>
+    </div>
+  </div>
+  <div class="msg ok" id="m-ca-msg" hidden>Abrimos o Conta Azul em outra aba. Lá, clique no favorito <b>NABEM ← Conta Azul</b> e depois em <b>Enviar para o NABEM Financeiro</b>. A prévia aparece aqui, em Carregar dados, e você confirma.</div>
+  <div id="m-aviso"></div>
+  <section class="card"><h2>Resumo do mês</h2>
+    <div class="leg"><span><i style="background:var(--bar);opacity:.35"></i>Receitas</span><span><i style="background:var(--neg)"></i>Despesas</span></div>
+    <div class="mbars" id="m-bars"></div>
+    <div class="scroll"><table id="m-res"></table></div>
+  </section>
+  <section class="card" style="margin-top:36px">
+    <div style="display:flex;flex-wrap:wrap;gap:10px;justify-content:space-between;align-items:flex-end">
+      <div><h2>Despesas por categoria, mês a mês</h2><p class="sub">Clique numa categoria para abrir as despesas dela, mês a mês.</p></div>
+      <div class="filters"><button class="btn" id="m-all" type="button">Expandir tudo</button><button class="btn" id="m-copy" type="button">Copiar para o Excel</button><button class="btn" id="m-csv" type="button">Baixar CSV</button><button class="btn" id="m-print" type="button">Imprimir</button></div>
+    </div>
+    <div class="scroll"><table id="m-det"></table></div>
+  </section>
+</div>
+
 <!-- LANCAMENTOS -->
 <div class="view" id="v-lancamentos" hidden>
   <div class="lead">
@@ -212,8 +250,8 @@ ol.how{padding-left:20px;margin:0;font-size:15px}ol.how li{margin-bottom:8px}
       <ol class="how">
         <li>Uma única vez: arraste o botão abaixo para a barra de favoritos do Chrome. Se preferir, use <b>Copiar código</b> e crie um favorito colando o código no campo do endereço (URL).<br>
           <a class="btn pri" id="u-bm" href="#carregar" style="display:inline-block;margin:8px 8px 0 0;text-decoration:none">NABEM ← Conta Azul</a><button class="btn" type="button" id="u-bmc" style="margin-top:8px">Copiar código</button></li>
-        <li>Abra o Conta Azul já com seu login feito e clique no favorito. Uma janelinha mostra o andamento; no fim, clique em <b>Copiar dados</b>.</li>
-        <li>Volte aqui, clique na caixa abaixo e cole (Ctrl+V).</li>
+        <li>Abra o Conta Azul já com seu login feito e clique no favorito. Uma janelinha mostra o andamento; no fim, clique em <b>Enviar para o NABEM Financeiro</b>. A prévia aparece aqui sozinha.</li>
+        <li>Se o navegador bloquear o envio, clique em <b>Copiar dados</b> na janelinha, volte aqui e cole (Ctrl+V) na caixa abaixo.</li>
       </ol>
       <textarea id="u-paste" rows="3" placeholder="Cole aqui os dados copiados do Conta Azul (Ctrl+V)" style="width:100%;margin-top:12px;min-height:88px;border:2px dashed var(--line);border-radius:12px;padding:12px;background:var(--soft);font:inherit;font-size:16px;resize:vertical"></textarea>
       <p class="note">A tarefa agendada no Claude pode fazer esses mesmos passos sozinha pelo seu Chrome.</p>

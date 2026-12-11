@@ -18,6 +18,8 @@ const cls = v => v < 0 ? 'neg' : '';
 const sum = (rs, f) => rs.reduce((s, r) => s + (r[f] || 0), 0);
 const coll = new Intl.Collator('pt-BR', {sensitivity:'base'});
 const TODOS = '(Todos os centros)';
+const MESES = ['Jan', 'Fev', 'Mar', 'Abr', 'Mai', 'Jun', 'Jul', 'Ago', 'Set', 'Out', 'Nov', 'Dez'];
+
 const natOf = (cc, v) => cc === 'Banco e Aplicações' ? 'Aplicação financeira'
   : (cc === 'Nota Fiscal Paulista' && v > 0) ? 'Receita Nota Fiscal' : v >= 0 ? 'Receita' : 'Despesa';
 const varp = (a, b) => a ? (b - a) / Math.abs(a) : null;
@@ -30,12 +32,12 @@ let BASE = {meta: {}, rows: []};
 let R = [];
 const sb = supabase.createClient(window.NABEM_CONFIG.supabaseUrl, window.NABEM_CONFIG.supabaseKey);
 let shared = false, history = [], me = {email: '', papel: null};
-const st = {lSort: {k: 'v', d: 1}, lPage: 0, cSort: {k: 'rb', d: -1}, open: new Set(), pending: null};
+const st = {lSort: {k: 'v', d: 1}, lPage: 0, cSort: {k: 'rb', d: -1}, open: new Set(), mOpen: new Set(), pending: null};
 
 function setBase(b) {
   BASE = b;
   const sp = s => String(s ?? '').replace(/\s+/g, ' ').trim();
-  R = b.rows.map(x => ({y: x[0], cc: sp(x[1]), cat: sp(x[2]), d: x[3], v: x[4], a: x[5], ve: x[6], b: x[7], n: natOf(sp(x[1]), x[4])}));
+  R = b.rows.map(x => ({y: x[0], cc: sp(x[1]), cat: sp(x[2]), d: x[3], v: x[4], a: x[5], ve: x[6], b: x[7], m: x[8] || null, n: natOf(sp(x[1]), x[4])}));
   fillSelects(); renderStatus(); render();
 }
 const years = () => [...new Set(R.map(r => r.y))].sort((a, b) => b - a);
@@ -49,9 +51,9 @@ function opts(sel, list, keep, first) {
 }
 function fillSelects() {
   const ys = years(), cs = centers();
-  opts($('p-ano'), ys); opts($('r-ano'), ys); opts($('l-ano'), ys, null, 'Todos');
+  opts($('p-ano'), ys); opts($('r-ano'), ys); opts($('m-ano'), ys); opts($('l-ano'), ys, null, 'Todos');
   opts($('c-b'), ys); opts($('c-a'), ys, $('c-a').value || ys[1] || ys[0]);
-  opts($('p-cc'), cs, null, TODOS); opts($('r-cc'), cs, null, TODOS); opts($('l-cc'), cs, null, 'Todos');
+  opts($('p-cc'), cs, null, TODOS); opts($('r-cc'), cs, null, TODOS); opts($('m-cc'), cs, null, TODOS); opts($('l-cc'), cs, null, 'Todos');
   opts($('l-nat'), ['Receita', 'Despesa', 'Receita Nota Fiscal', 'Aplicação financeira'], null, 'Todas');
 }
 function renderStatus() {
@@ -194,7 +196,7 @@ function renderRel() {
     + (D.cats.length ? D.cats.map((c, i) => {
       const open = st.open.has(c.cat);
       let h = `<tr class="cat${open ? ' open' : ''}" data-cat="${esc(c.cat)}" tabindex="0"><td>${esc(c.cat)}</td><td class="num">${INT.format(c.rows.length)}</td><td class="num ${cls(c.v)}">${N2.format(c.v)}</td><td class="num ${cls(c.a)}">${N2.format(c.a)}</td><td class="num ${cls(c.ve)}">${N2.format(c.ve)}</td><td class="num ${cls(c.b)}">${N2.format(c.b)}</td><td><span class="tag">${esc(c.n)}</span></td></tr>`;
-      if (open) h += c.rows.slice().sort((p, q) => Math.abs(q.v) - Math.abs(p.v)).map(r => `<tr class="sub"><td>${esc(r.d)}${all ? ` <span class="tag">${esc(r.cc)}</span>` : ''}</td><td></td><td class="num ${cls(r.v)}">${N2.format(r.v)}</td><td class="num ${cls(r.a)}">${N2.format(r.a)}</td><td class="num ${cls(r.ve)}">${N2.format(r.ve)}</td><td class="num ${cls(r.b)}">${N2.format(r.b)}</td><td></td></tr>`).join('');
+      if (open) h += c.rows.slice().sort((p, q) => Math.abs(q.v) - Math.abs(p.v)).map(r => `<tr class="sub"><td>${esc(r.d)}${r.m ? ` <span class="tag">${MESES[r.m - 1]}</span>` : ''}${all ? ` <span class="tag">${esc(r.cc)}</span>` : ''}</td><td></td><td class="num ${cls(r.v)}">${N2.format(r.v)}</td><td class="num ${cls(r.a)}">${N2.format(r.a)}</td><td class="num ${cls(r.ve)}">${N2.format(r.ve)}</td><td class="num ${cls(r.b)}">${N2.format(r.b)}</td><td></td></tr>`).join('');
       return h; }).join('')
       + `<tr class="tot"><td>Total</td><td class="num">${INT.format(D.cats.reduce((s, c) => s + c.rows.length, 0))}</td><td class="num ${cls(tv)}">${N2.format(tv)}</td><td class="num ${cls(ta)}">${N2.format(ta)}</td><td class="num ${cls(tve)}">${N2.format(tve)}</td><td class="num ${cls(tb)}">${N2.format(tb)}</td><td></td></tr>`
       : `<tr><td colspan="7" class="mut">Sem lançamentos para ${esc(D.cc)} em ${D.y}.</td></tr>`) + '</tbody>';
@@ -209,13 +211,75 @@ function relTable(sep) {
   return {txt: L.map(l => l.map(c).join(sep)).join('\r\n'), name: `Relatorio ${D.cc === TODOS ? 'todos os centros' : D.cc} ${D.y}`.replace(/[^\p{L}\p{N} ._-]/gu, '')};
 }
 
+// ---------- RELATÓRIO MENSAL ----------
+const mesOf = r => r.m ? r.m - 1 : 12;   // índice 12 = sem mês
+function porMes(rs) { const a = Array(13).fill(0); for (const r of rs) a[mesOf(r)] += r.v; return a; }
+function mData() {
+  const y = +$('m-ano').value, cc = $('m-cc').value;
+  const rs = pick(y, cc);
+  const rec = porMes(rs.filter(r => r.n === 'Receita')), des = porMes(rs.filter(r => r.n === 'Despesa')).map(v => -v);
+  const res = rec.map((v, i) => v - des[i]);
+  const semMes = rs.filter(r => !r.m).length;
+  const cats = new Map();
+  for (const r of rs.filter(r => r.n === 'Despesa')) {
+    const g = cats.get(r.cat) || {cat: r.cat, m: Array(13).fill(0), it: new Map()};
+    g.m[mesOf(r)] -= r.v;
+    const kd = r.d + (cc === TODOS ? '\u0001' + r.cc : '');
+    const d = g.it.get(kd) || {d: r.d, cc: r.cc, m: Array(13).fill(0)}; d.m[mesOf(r)] -= r.v; g.it.set(kd, d);
+    cats.set(r.cat, g);
+  }
+  const tot = a => a.reduce((s, v) => s + v, 0);
+  const list = [...cats.values()].map(g => ({...g, t: tot(g.m), its: [...g.it.values()].map(d => ({...d, t: tot(d.m)})).sort((p, q) => q.t - p.t)})).sort((p, q) => q.t - p.t);
+  const ate = Math.max(-1, ...rs.filter(r => r.m).map(r => r.m - 1));
+  return {y, cc, rec, des, res, list, semMes, n: rs.length, ate, tot, hasSem: semMes > 0};
+}
+function renderMensal() {
+  if (!$('m-ano').value) return;
+  const D = mData();
+  const cols = [...Array(12).keys()].filter(i => i <= Math.max(D.ate, 0) || D.list.some(c => c.m[i]));
+  if (!cols.length) cols.push(0);
+  const ex = D.hasSem ? [12] : [];
+  const C = cols.concat(ex), lab = i => i === 12 ? 'Sem mês' : MESES[i];
+  const totD = D.tot(D.des);
+  $('m-title').textContent = D.cc === TODOS ? `Despesas mês a mês em ${D.y}` : `Despesas mês a mês em ${D.y}: ${D.cc}`;
+  $('m-sub').textContent = `Valores pelo mês de vencimento, como no relatório "Análise por centros de custo" do Conta Azul. Emitido em ${new Date().toLocaleDateString('pt-BR')}.`;
+  $('m-aviso').innerHTML = D.hasSem ? `<div class="msg"><b>${INT.format(D.semMes)} lançamentos de ${D.y} estão sem mês</b>: eles vieram da planilha, que não tem a data. Clique em <b>Buscar no Conta Azul</b> para trazer os números com o mês de cada parcela; enquanto isso eles aparecem na coluna "Sem mês".</div>` : '';
+  // resumo
+  const row = (t, a, bold, k) => `<tr${bold ? ' class="tot"' : ''}><td>${t}</td>${C.map(i => `<td class="num ${cls(a[i])}">${a[i] ? N2.format(a[i]) : '–'}</td>`).join('')}<td class="num ${cls(D.tot(a))}"><b>${N2.format(D.tot(a))}</b></td></tr>`;
+  $('m-res').innerHTML = `<thead><tr><th>Indicador</th>${C.map(i => `<th class="num">${lab(i)}</th>`).join('')}<th class="num">Total</th></tr></thead><tbody>`
+    + row('Receitas', D.rec) + row('Despesas', D.des) + row('Resultado', D.res, true) + '</tbody>';
+  // barras de despesas por mês
+  const mx = Math.max(...C.map(i => Math.max(D.des[i], D.rec[i])), 1);
+  $('m-bars').innerHTML = C.map(i => `<div class="mb"><div class="mbp"><i class="r" style="height:${D.rec[i] / mx * 100}%" title="Receitas ${lab(i)}: ${money0(D.rec[i])}"></i><i class="d" style="height:${D.des[i] / mx * 100}%" title="Despesas ${lab(i)}: ${money0(D.des[i])}"></i></div><span>${lab(i)}</span><b>${compact(D.des[i])}</b></div>`).join('');
+  // despesas por categoria, expansível
+  $('m-det').innerHTML = `<thead><tr><th>Categoria de despesa</th>${C.map(i => `<th class="num">${lab(i)}</th>`).join('')}<th class="num">Total</th><th class="num">% do total</th></tr></thead><tbody>`
+    + (D.list.length ? D.list.map(g => {
+      const open = st.mOpen.has(g.cat);
+      let h = `<tr class="cat${open ? ' open' : ''}" data-cat="${esc(g.cat)}" tabindex="0"><td>${esc(g.cat)}</td>${C.map(i => `<td class="num">${g.m[i] ? N2.format(g.m[i]) : '–'}</td>`).join('')}<td class="num"><b>${N2.format(g.t)}</b></td><td class="num">${pct(totD ? g.t / totD : null)}</td></tr>`;
+      if (open) h += g.its.map(d => `<tr class="sub"><td>${esc(d.d)}${D.cc === TODOS ? ` <span class="tag">${esc(d.cc)}</span>` : ''}</td>${C.map(i => `<td class="num">${d.m[i] ? N2.format(d.m[i]) : ''}</td>`).join('')}<td class="num">${N2.format(d.t)}</td><td></td></tr>`).join('');
+      return h; }).join('') + `<tr class="tot"><td>Total de despesas</td>${C.map(i => `<td class="num">${N2.format(D.des[i])}</td>`).join('')}<td class="num">${N2.format(totD)}</td><td class="num">100%</td></tr>`
+      : `<tr><td colspan="${C.length + 3}" class="mut">Sem despesas para este filtro.</td></tr>`) + '</tbody>';
+}
+function mTable(sep) {
+  const D = mData(), c = s => sep === ';' ? cellCSV(s) : String(s).replace(/\t|\n/g, ' ');
+  const C = [...Array(12).keys()].concat(D.hasSem ? [12] : []), lab = i => i === 12 ? 'Sem mês' : MESES[i];
+  const L = [[`Relatório mensal de despesas — ${D.cc} — ${D.y}`], [], ['Indicador', ...C.map(lab), 'Total'],
+    ['Receitas', ...C.map(i => numCSV(D.rec[i])), numCSV(D.tot(D.rec))], ['Despesas', ...C.map(i => numCSV(D.des[i])), numCSV(D.tot(D.des))],
+    ['Resultado', ...C.map(i => numCSV(D.res[i])), numCSV(D.tot(D.res))], [],
+    ['Categoria', 'Descrição', 'Centro de custo', ...C.map(lab), 'Total']];
+  for (const g of D.list) { L.push([g.cat, '(total da categoria)', '', ...C.map(i => numCSV(g.m[i])), numCSV(g.t)]);
+    for (const d of g.its) L.push([g.cat, d.d, d.cc, ...C.map(i => numCSV(d.m[i])), numCSV(d.t)]); }
+  L.push(['Total de despesas', '', '', ...C.map(i => numCSV(D.des[i])), numCSV(D.tot(D.des))]);
+  return {txt: L.map(l => l.map(c).join(sep)).join('\r\n'), name: `Relatorio mensal ${D.cc === TODOS ? 'todos os centros' : D.cc} ${D.y}`.replace(/[^\p{L}\p{N} ._-]/gu, '')};
+}
+
 // ---------- LANÇAMENTOS ----------
 function lRows() {
   const q = $('l-q').value.trim().toLocaleLowerCase('pt-BR'), y = $('l-ano').value, cc = $('l-cc').value, n = $('l-nat').value;
   let rs = R.filter(r => (y === 'Todos' || r.y === +y) && (cc === 'Todos' || r.cc === cc) && (n === 'Todas' || r.n === n)
     && (!q || (r.d + ' ' + r.cat + ' ' + r.cc).toLocaleLowerCase('pt-BR').includes(q)));
   const {k, d} = st.lSort;
-  rs = rs.slice().sort((p, q2) => typeof p[k] === 'number' ? d * (p[k] - q2[k]) : d * coll.compare(p[k], q2[k]));
+  rs = rs.slice().sort((p, q2) => (k === 'm' || typeof p[k] === 'number') ? d * ((p[k] || 0) - (q2[k] || 0)) : d * coll.compare(p[k], q2[k]));
   return rs;
 }
 function renderLanc() {
@@ -224,17 +288,17 @@ function renderLanc() {
   const t = totals(rs);
   $('l-k').innerHTML = kpi('Lançamentos', INT.format(rs.length), 'No filtro atual') + kpi('Soma dos valores', money0(sum(rs, 'v')), 'Receitas e despesas juntas', cls(sum(rs, 'v')))
     + kpi('Receitas', money0(t.rec), 'Natureza receita') + kpi('Despesas', money0(-t.des), 'Natureza despesa');
-  const H = [['y', 'Ano'], ['cc', 'Centro de custo'], ['cat', 'Categoria'], ['d', 'Descrição'], ['n', 'Natureza'], ['v', 'Valor'], ['a', 'Em aberto'], ['ve', 'Vencido'], ['b', 'Baixado']];
+  const H = [['y', 'Ano'], ['m', 'Mês'], ['cc', 'Centro de custo'], ['cat', 'Categoria'], ['d', 'Descrição'], ['n', 'Natureza'], ['v', 'Valor'], ['a', 'Em aberto'], ['ve', 'Vencido'], ['b', 'Baixado']];
   const isN = kk => ['v', 'a', 've', 'b'].includes(kk);
   $('l-tab').innerHTML = `<thead><tr>${H.map(([kk, tt]) => `<th data-k="${kk}" class="${isN(kk) ? 'num' : ''}">${tt}${st.lSort.k === kk ? (st.lSort.d > 0 ? ' ↑' : ' ↓') : ''}</th>`).join('')}</tr></thead><tbody>`
-    + (rs.length ? rs.slice(st.lPage * PS, st.lPage * PS + PS).map(r => `<tr><td>${r.y}</td><td>${esc(r.cc)}</td><td>${esc(r.cat)}</td><td>${esc(r.d)}</td><td><span class="tag">${esc(r.n)}</span></td>${['v', 'a', 've', 'b'].map(f => `<td class="num ${cls(r[f])}">${N2.format(r[f])}</td>`).join('')}</tr>`).join('')
-      : '<tr><td colspan="9" class="mut">Nenhum lançamento encontrado.</td></tr>') + '</tbody>';
+    + (rs.length ? rs.slice(st.lPage * PS, st.lPage * PS + PS).map(r => `<tr><td>${r.y}</td><td>${r.m ? MESES[r.m - 1] : ''}</td><td>${esc(r.cc)}</td><td>${esc(r.cat)}</td><td>${esc(r.d)}</td><td><span class="tag">${esc(r.n)}</span></td>${['v', 'a', 've', 'b'].map(f => `<td class="num ${cls(r[f])}">${N2.format(r[f])}</td>`).join('')}</tr>`).join('')
+      : '<tr><td colspan="10" class="mut">Nenhum lançamento encontrado.</td></tr>') + '</tbody>';
   $('l-pg').innerHTML = pages > 1 ? `<button class="btn" type="button" data-pg="-1" ${st.lPage ? '' : 'disabled'}>Anterior</button><span>Página ${st.lPage + 1} de ${pages}</span><button class="btn" type="button" data-pg="1" ${st.lPage < pages - 1 ? '' : 'disabled'}>Próxima</button>` : '';
 }
 function lTable(sep) {
   const c = s => sep === ';' ? cellCSV(s) : String(s).replace(/\t|\n/g, ' ');
-  const L = [['Ano', 'Centro de custo', 'Categoria', 'Descrição', 'Natureza', 'Valor', 'Em aberto', 'Vencido', 'Baixado (líquido)'],
-    ...lRows().map(r => [r.y, r.cc, r.cat, r.d, r.n, numCSV(r.v), numCSV(r.a), numCSV(r.ve), numCSV(r.b)])];
+  const L = [['Ano', 'Mês', 'Centro de custo', 'Categoria', 'Descrição', 'Natureza', 'Valor', 'Em aberto', 'Vencido', 'Baixado (líquido)'],
+    ...lRows().map(r => [r.y, r.m || '', r.cc, r.cat, r.d, r.n, numCSV(r.v), numCSV(r.a), numCSV(r.ve), numCSV(r.b)])];
   return L.map(l => l.map(c).join(sep)).join('\r\n');
 }
 
@@ -320,9 +384,9 @@ function fromContaAzul(txt) {
   const t = String(txt || '').trim();
   if (!t.startsWith('NABEM-CONTAAZUL:')) return null;
   const p = JSON.parse(t.slice(16));
-  const ok = r => Array.isArray(r) && r.length === 7 && typeof r[0] === 'string' && [3, 4, 5, 6].every(i => typeof r[i] === 'number' && isFinite(r[i]));
+  const ok = r => Array.isArray(r) && (r.length === 7 || r.length === 8) && typeof r[0] === 'string' && [3, 4, 5, 6].every(i => typeof r[i] === 'number' && isFinite(r[i]));
   const blocks = Object.keys(p.anos || {}).filter(y => /^\d{4}$/.test(y)).map(y => {
-    const all = p.anos[y] || [], rows = all.filter(ok).map(r => [String(r[0]), String(r[1]), String(r[2]), r[3], r[4], r[5], r[6]]);
+    const all = p.anos[y] || [], rows = all.filter(ok).map(r => [String(r[0]), String(r[1]), String(r[2]), r[3], r[4], r[5], r[6], (r[7] >= 1 && r[7] <= 12) ? r[7] : null]);
     const av = all.length - rows.length ? [`${all.length - rows.length} linhas fora do formato foram ignoradas.`] : [];
     return {y: +y, rows, avisos: av}; }).sort((a, b) => a.y - b.y);
   return {formato: `Conta Azul: ${p.relatorio || 'relatório'}, gerado em ${dateBR(p.geradoEm)}`, file: 'Conta Azul (automático)', blocks};
@@ -386,7 +450,7 @@ async function applyPending() {
   const btn = $('u-ok'); btn.disabled = true; btn.textContent = 'Salvando…';
   const blocks = p.blocks.map(b => ({...b, y: b.y ?? b.ySel}));
   const anos = [...new Set(blocks.map(b => b.y))].sort();
-  const linhas = blocks.flatMap(b => b.rows.map(r => ({ano: b.y, centro: r[0], categoria: r[1], descricao: r[2], valor: r[3], aberto: r[4], vencido: r[5], baixado: r[6]})));
+  const linhas = blocks.flatMap(b => b.rows.map(r => ({ano: b.y, mes: r[7] || null, centro: r[0], categoria: r[1], descricao: r[2], valor: r[3], aberto: r[4], vencido: r[5], baixado: r[6]})));
   const avisos = blocks.flatMap(b => b.avisos.map(a => `${b.y}: ${a}`));
   const {data, error} = await sb.rpc('substituir_anos', {p_anos: anos, p_linhas: linhas, p_origem: p.file, p_avisos: avisos});
   if (error) {
@@ -403,9 +467,9 @@ async function loadAll() {
   $('status').innerHTML = '<span class="dot off"></span><span>Carregando a base…</span>';
   const rows = [];
   for (let from = 0; ; from += 1000) {
-    const {data, error} = await sb.from('lancamentos').select('ano,centro,categoria,descricao,valor,aberto,vencido,baixado').order('id').range(from, from + 999);
+    const {data, error} = await sb.from('lancamentos').select('ano,mes,centro,categoria,descricao,valor,aberto,vencido,baixado').order('id').range(from, from + 999);
     if (error) { $('status').textContent = 'Erro ao ler a base: ' + error.message; return; }
-    for (const x of data) rows.push([x.ano, x.centro, x.categoria, x.descricao, +x.valor, +x.aberto, +x.vencido, +x.baixado]);
+    for (const x of data) rows.push([x.ano, x.centro, x.categoria, x.descricao, +x.valor, +x.aberto, +x.vencido, +x.baixado, x.mes]);
     if (data.length < 1000) break;
   }
   const {data: cg} = await sb.from('cargas').select('quando,origem,anos,n,avisos,por').order('quando', {ascending: false}).limit(20);
@@ -427,6 +491,7 @@ async function onSession(session) {
   document.body.classList.remove('anon');
   shared = true;
   await loadAll();
+  takeInbox();
 }
 async function doLogin(kind) {
   const email = $('lg-email').value.trim(), pass = $('lg-pass').value;
@@ -439,14 +504,14 @@ async function doLogin(kind) {
 }
 
 // ---------- navegação e eventos ----------
-const VIEWS = ['painel', 'comparativo', 'relatorio', 'lancamentos', 'carregar'];
+const VIEWS = ['painel', 'comparativo', 'relatorio', 'mensal', 'lancamentos', 'carregar'];
 const curView = () => VIEWS.includes(location.hash.slice(1)) ? location.hash.slice(1) : 'painel';
 function render() {
   const v = curView();
   for (const n of VIEWS) $('v-' + n).hidden = n !== v;
   for (const a of $('nav').querySelectorAll('a')) { if (a.getAttribute('href') === '#' + v) a.setAttribute('aria-current', 'page'); else a.removeAttribute('aria-current'); }
   if (!R.length && v !== 'carregar') return;
-  ({painel: renderPainel, comparativo: renderComp, relatorio: renderRel, lancamentos: renderLanc, carregar: renderBase})[v]();
+  ({painel: renderPainel, comparativo: renderComp, relatorio: renderRel, mensal: renderMensal, lancamentos: renderLanc, carregar: renderBase})[v]();
 }
 addEventListener('hashchange', () => { render(); scrollTo(0, 0); });
 for (const id of ['p-ano', 'p-cc']) $(id).addEventListener('change', renderPainel);
@@ -483,6 +548,30 @@ $('u-prev').addEventListener('change', e => { const s = e.target.closest('[data-
 $('u-prev').addEventListener('click', e => { if (e.target.id === 'u-ok') applyPending(); if (e.target.id === 'u-no') { st.pending = null; $('u-prev').innerHTML = ''; } });
 
 $('r-print').addEventListener('click', () => window.print());
+for (const id of ['m-ano', 'm-cc']) $(id).addEventListener('change', () => { st.mOpen.clear(); renderMensal(); });
+const toggleM = tr => { const c = tr.dataset.cat; st.mOpen.has(c) ? st.mOpen.delete(c) : st.mOpen.add(c); renderMensal(); };
+$('m-det').addEventListener('click', e => { const tr = e.target.closest('tr.cat'); if (tr) toggleM(tr); });
+$('m-det').addEventListener('keydown', e => { const tr = e.target.closest('tr.cat'); if (tr && (e.key === 'Enter' || e.key === ' ')) { e.preventDefault(); toggleM(tr); } });
+$('m-all').addEventListener('click', () => { const D = mData(); const all = D.list.every(g => st.mOpen.has(g.cat)); st.mOpen = new Set(all ? [] : D.list.map(g => g.cat)); $('m-all').textContent = all ? 'Expandir tudo' : 'Recolher tudo'; renderMensal(); });
+$('m-copy').addEventListener('click', () => copy($('m-copy'), mTable('\t').txt));
+$('m-csv').addEventListener('click', () => { const t = mTable(';'); save($('m-csv'), t.name, t.txt); });
+$('m-print').addEventListener('click', () => window.print());
+$('m-ca').addEventListener('click', () => { window.open('https://pro.contaazul.com/', 'contaazul'); $('m-ca-msg').hidden = false; });
+
+// Recebe os dados enviados pelo favorito "NABEM ← Conta Azul" (janela do Conta Azul)
+let inbox = null, lastTxt = '';
+function takeInbox() {
+  if (!inbox || !me.papel) return;
+  const t = inbox; inbox = null;
+  if (t === lastTxt) return; lastTxt = t;
+  location.hash = 'carregar'; render(); onPaste(t);
+}
+addEventListener('message', ev => {
+  if (!/^https:\/\/([a-z0-9-]+\.)*contaazul\.com$/.test(ev.origin) || !ev.data || ev.data.t !== 'nabem-payload' || typeof ev.data.txt !== 'string') return;
+  try { ev.source.postMessage({t: 'nabem-ok'}, ev.origin); } catch {}
+  inbox = ev.data.txt; takeInbox();
+});
+try { if (window.opener) window.opener.postMessage({t: 'nabem-ready'}, 'https://pro.contaazul.com'); } catch {}
 $('lg-in').addEventListener('click', () => doLogin('in'));
 $('lg-up').addEventListener('click', () => doLogin('up'));
 $('lg-form').addEventListener('submit', e => { e.preventDefault(); doLogin('in'); });

@@ -1,10 +1,17 @@
 (async () => {
+  // NABEM Financeiro — extrator do Conta Azul (versão 2: separa por mês de vencimento e envia direto ao aplicativo)
+  const APP = 'https://nabemfinanceiro-source.github.io/NABEM/';
+  const APP_ORIGIN = 'https://nabemfinanceiro-source.github.io';
   const S = 'https://services.contaazul.com/contaazul-reports/v1/reports/generation/';
   const RID = '95b3d783-7df5-44e1-8002-821a310ef025';
   const old = document.getElementById('nabem-x'); if (old) old.remove();
   const box = document.createElement('div'); box.id = 'nabem-x';
-  box.style.cssText = 'position:fixed;top:16px;right:16px;z-index:2147483647;width:360px;background:#fff;color:#10201c;border:2px solid #00463c;border-radius:12px;padding:16px;font:15px/1.45 system-ui,sans-serif;box-shadow:0 10px 30px rgba(0,0,0,.25)';
-  box.innerHTML = '<b style="font-size:17px">NABEM Financeiro</b><div id="nabem-s" style="margin:8px 0">Preparando…</div><button id="nabem-b" style="display:none;width:100%;min-height:44px;border:0;border-radius:10px;background:#00463c;color:#fff;font-weight:600;font-size:16px;cursor:pointer">Copiar dados</button><button id="nabem-c" style="margin-top:8px;width:100%;min-height:36px;border:1px solid #ccc;border-radius:10px;background:#fff;cursor:pointer">Fechar</button>';
+  box.style.cssText = 'position:fixed;top:16px;right:16px;z-index:2147483647;width:380px;background:#fff;color:#10201c;border:2px solid #00463c;border-radius:12px;padding:16px;font:15px/1.45 system-ui,sans-serif;box-shadow:0 10px 30px rgba(0,0,0,.25)';
+  const bs = 'width:100%;min-height:44px;border-radius:10px;font-weight:600;font-size:16px;cursor:pointer;margin-top:8px';
+  box.innerHTML = '<b style="font-size:17px">NABEM Financeiro</b><div id="nabem-s" style="margin:8px 0">Preparando…</div>'
+    + '<button id="nabem-e" style="display:none;' + bs + ';border:0;background:#00463c;color:#fff">Enviar para o NABEM Financeiro</button>'
+    + '<button id="nabem-b" style="display:none;' + bs + ';border:1px solid #00463c;background:#fff;color:#00463c">Copiar dados</button>'
+    + '<button id="nabem-c" style="' + bs + ';min-height:36px;border:1px solid #ccc;background:#fff;font-weight:400">Fechar</button>';
   document.body.appendChild(box);
   const say = t => { document.getElementById('nabem-s').textContent = t; };
   document.getElementById('nabem-c').onclick = () => box.remove();
@@ -29,23 +36,40 @@
       if (!res || !res.url) throw new Error('o relatório de ' + y + ' demorou demais');
       say('Lendo os lançamentos de ' + y + '…');
       const R = parse(await (await fetch(res.url)).text()), H = R[0], ix = n => H.indexOf(n);
-      const need = ['costCenterName', 'categoryName', 'installmentDescription', 'installmentValue', 'installmentUnpaidValue', 'pastDueValue', 'installmentTotalPaidValue'];
+      const need = ['costCenterName', 'categoryName', 'installmentDescription', 'dueDate', 'installmentValue', 'installmentUnpaidValue', 'pastDueValue', 'installmentTotalPaidValue'];
       if (need.some(n => ix(n) < 0)) throw new Error('o formato do relatório mudou (colunas não encontradas)');
       const m = new Map();
       for (const x of R.slice(1)) { if (x.length !== H.length) continue;
         const cc = sp(x[ix('costCenterName')]), cat = sp(x[ix('categoryName')]), d = String(x[ix('installmentDescription')] || '').trim();
-        const k = cc + '|~|' + cat + '|~|' + d; let a = m.get(k); if (!a) { a = [cc, cat, d, 0, 0, 0, 0]; m.set(k, a); }
+        const mm = /^\d{4}-(\d{2})/.exec(x[ix('dueDate')] || ''); const mes = mm ? +mm[1] : null;
+        const k = cc + '|~|' + cat + '|~|' + d + '|~|' + mes; let a = m.get(k); if (!a) { a = [cc, cat, d, 0, 0, 0, 0, mes]; m.set(k, a); }
         a[3] += +x[ix('installmentValue')] || 0; a[4] += +x[ix('installmentUnpaidValue')] || 0; a[5] += +x[ix('pastDueValue')] || 0; a[6] += +x[ix('installmentTotalPaidValue')] || 0; }
-      const rows = [...m.values()].map(a => [a[0], a[1], a[2], ...a.slice(3).map(v => Math.round(v * 100) / 100)])
-        .sort((p, q) => p[0].localeCompare(q[0], 'pt-BR') || p[1].localeCompare(q[1], 'pt-BR') || p[2].localeCompare(q[2], 'pt-BR'));
+      const rows = [...m.values()].map(a => [a[0], a[1], a[2], ...a.slice(3, 7).map(v => Math.round(v * 100) / 100), a[7]])
+        .sort((p, q) => p[0].localeCompare(q[0], 'pt-BR') || p[1].localeCompare(q[1], 'pt-BR') || p[2].localeCompare(q[2], 'pt-BR') || (p[7] || 0) - (q[7] || 0));
       anos[y] = rows; tot[y] = {n: rows.length, v: Math.round(rows.reduce((s, r) => s + r[3], 0) * 100) / 100};
     }
   } catch (e) { say('Não foi possível concluir: ' + (e.message || e)); return; }
-  const txt = 'NABEM-CONTAAZUL:' + JSON.stringify({versao: 1, geradoEm: new Date().toISOString(), relatorio: 'Análise por centros de custo, por vencimento', anos, totais: tot});
+  const txt = 'NABEM-CONTAAZUL:' + JSON.stringify({versao: 2, geradoEm: new Date().toISOString(), relatorio: 'Análise por centros de custo, por vencimento, mês a mês', anos, totais: tot});
   window.__nabemPayload = txt;
   const fmt = v => v.toLocaleString('pt-BR', {style: 'currency', currency: 'BRL'});
-  say('Pronto. ' + Object.keys(tot).map(y => y + ': ' + tot[y].n + ' linhas, ' + fmt(tot[y].v)).join(' · ') + '. Clique em Copiar dados e cole (Ctrl+V) no NABEM Financeiro, em Carregar dados.');
-  const b = document.getElementById('nabem-b'); b.style.display = 'block';
+  say('Pronto. ' + Object.keys(tot).map(y => y + ': ' + tot[y].n + ' linhas, ' + fmt(tot[y].v)).join(' · ') + '.');
+  const e = document.getElementById('nabem-e'), b = document.getElementById('nabem-b');
+  e.style.display = 'block'; b.style.display = 'block';
+  e.onclick = () => {
+    let w = null;
+    try { if (window.opener && !window.opener.closed) { window.opener.postMessage({t: 'nabem-payload', txt}, APP_ORIGIN); w = window.opener; } } catch {}
+    if (!w) {
+      w = window.open(APP + '#carregar', 'nabem-financeiro');
+      if (!w) { say('O navegador bloqueou a janela do aplicativo. Use Copiar dados e cole (Ctrl+V) em Carregar dados.'); return; }
+      let n = 0; const it = setInterval(() => { try { w.postMessage({t: 'nabem-payload', txt}, APP_ORIGIN); } catch {} if (++n > 40) clearInterval(it); }, 1500);
+      window.addEventListener('message', ev => { if (ev.origin !== APP_ORIGIN || !ev.data) return;
+        if (ev.data.t === 'nabem-ready') w.postMessage({t: 'nabem-payload', txt}, APP_ORIGIN);
+        if (ev.data.t === 'nabem-ok') clearInterval(it); });
+    }
+    window.addEventListener('message', ev => { if (ev.origin === APP_ORIGIN && ev.data && ev.data.t === 'nabem-ok') say('Enviado ✓ Confira a prévia no NABEM Financeiro e clique em Confirmar.'); });
+    e.textContent = 'Enviando…';
+    setTimeout(() => { e.textContent = 'Enviar de novo'; }, 4000);
+  };
   b.onclick = async () => {
     try { await navigator.clipboard.writeText(txt); }
     catch { const ta = document.createElement('textarea'); ta.value = txt; document.body.appendChild(ta); ta.select(); document.execCommand('copy'); ta.remove(); }
