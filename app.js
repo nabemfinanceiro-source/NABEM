@@ -237,7 +237,7 @@ function renderMensal() {
   if (!$('m-ano').value) return;
   const D = mData();
   const cols = [...Array(12).keys()].filter(i => i <= Math.max(D.ate, 0) || D.list.some(c => c.m[i]));
-  if (!cols.length) cols.push(0);
+  if (!cols.length && !D.hasSem) cols.push(0);
   const ex = D.hasSem ? [12] : [];
   const C = cols.concat(ex), lab = i => i === 12 ? 'Sem mês' : MESES[i];
   const totD = D.tot(D.des);
