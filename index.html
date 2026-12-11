@@ -91,6 +91,9 @@ section .sub{font-size:14px;color:var(--mut);margin:0 0 14px}
 .bars{display:grid;gap:2px}
 .br{display:grid;grid-template-columns:minmax(0,15em) minmax(0,1fr) 7.5em;gap:10px;align-items:center;font-size:14px;padding:4px 0;border-bottom:1px solid var(--line)}
 .br .n{overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.br.clk{cursor:pointer;border-radius:6px;padding-inline:6px;margin-inline:-6px}.br.clk:hover,.br.clk:focus-visible{background:var(--soft)}
+.br.clk .n{text-decoration:underline dotted var(--mut);text-underline-offset:3px}
+details.mais summary{cursor:pointer;color:var(--mut);font-size:14px;padding:8px 0;min-height:44px;display:flex;align-items:center}
 .trk{position:relative;height:16px}
 .trk i{position:absolute;top:0;bottom:0;border-radius:3px;background:var(--bar)}
 .trk i.ng{background:var(--neg)}
@@ -136,13 +139,33 @@ tr.sub td{background:var(--soft);font-size:13px}
   <div class="kpis" id="p-k1"></div>
   <div class="kpis sm" id="p-k2"></div>
   <div class="grid2">
-    <section class="card"><h2>Resultado por centro de custo</h2><p class="sub">Receitas − despesas de cada centro no ano. À direita da linha, sobra; à esquerda, falta.</p><div class="bars" id="p-cc-bars"></div></section>
+    <section class="card"><h2>Resultado por centro de custo</h2><p class="sub">Receitas − despesas de cada centro no ano. À direita da linha, sobra; à esquerda, falta. Clique num centro para ver os lançamentos.</p><div class="bars" id="p-cc-bars"></div></section>
     <div>
       <section class="card"><h2>Maiores despesas por categoria</h2><p class="sub" id="p-dsub"></p><div class="bars" id="p-desp"></div></section>
       <section class="card" style="margin-top:32px"><h2>Maiores receitas por categoria</h2><p class="sub" id="p-rsub"></p><div class="bars" id="p-rec"></div></section>
     </div>
   </div>
 </div>
+
+<!-- DETALHE -->
+<style>
+#dt{border:0;padding:0;border-radius:16px;width:min(1100px,96vw);max-height:90vh;background:var(--bg);color:var(--ink);box-shadow:0 20px 60px rgba(0,0,0,.35)}
+#dt::backdrop{background:rgba(5,25,20,.55)}
+#dt .dth{display:flex;gap:12px;justify-content:space-between;align-items:flex-start;padding:20px 24px 12px;border-bottom:1px solid var(--line)}
+#dt .dth h2{font-size:clamp(20px,2.4vw,28px)}#dt .dth p{margin:4px 0 0;color:var(--mut);font-size:14px}
+#dt .dtb{padding:12px 24px 24px;overflow:auto;max-height:calc(90vh - 96px)}
+#dt-x{min-width:44px;font-size:22px;line-height:1}
+#dt .mbars{margin:10px 0 18px}
+</style>
+<dialog id="dt" aria-labelledby="dt-t">
+  <div class="dth"><div><h2 id="dt-t"></h2><p id="dt-s"></p></div><button class="btn" id="dt-x" type="button" aria-label="Fechar">×</button></div>
+  <div class="dtb">
+    <div class="kpis sm" id="dt-k"></div>
+    <div class="mbars" id="dt-m"></div>
+    <div class="filters" style="margin-bottom:12px"><button class="btn" id="dt-mes" type="button">Abrir no Relatório mensal</button><button class="btn" id="dt-copy" type="button">Copiar para o Excel</button><button class="btn" id="dt-csv" type="button">Baixar CSV</button></div>
+    <div class="scroll"><table id="dt-tab" class="stack"></table></div>
+  </div>
+</dialog>
 
 <!-- COMPARATIVO -->
 <div class="view" id="v-comparativo" hidden>
@@ -283,6 +306,6 @@ ol.how{padding-left:20px;margin:0;font-size:15px}ol.how li{margin-bottom:8px}
 <script src="https://cdnjs.cloudflare.com/ajax/libs/xlsx/0.18.5/xlsx.full.min.js" defer></script>
 <script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2.45.4/dist/umd/supabase.js" defer></script>
 <script src="config.js?v=2" defer></script>
-<script src="app.js?v=3" defer></script>
+<script src="app.js?v=4" defer></script>
 </body>
 </html>

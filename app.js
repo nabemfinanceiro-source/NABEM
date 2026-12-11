@@ -79,7 +79,8 @@ function bars(items, opt = {}) {
   return items.map(i => {
     const w = Math.abs(i.v) / max * (opt.div ? 50 : 100);
     const pos = opt.div ? (i.v >= 0 ? `left:50%;width:${w}%` : `left:${50 - w}%;width:${w}%`) : `left:0;width:${w}%`;
-    return `<div class="br"${i.hl ? ' style="font-weight:700"' : ''}><span class="n" title="${esc(i.k)}">${esc(i.k)}</span>`
+    const clk = opt.kind ? ` clk" role="button" tabindex="0" data-kind="${opt.kind}" data-key="${esc(i.k)}" aria-label="Ver lançamentos de ${esc(i.k)}` : '';
+    return `<div class="br${clk}"${i.hl ? ' style="font-weight:700"' : ''}><span class="n" title="${esc(i.k)}">${esc(i.k)}</span>`
       + `<span class="trk${opt.div ? ' dv' : ''}"><i class="${i.v < 0 || opt.neg ? 'ng' : ''}" style="${pos}"></i></span>`
       + `<span class="num ${opt.div ? cls(i.v) : ''}">${compact(i.v)}</span></div>`;
   }).join('');
@@ -111,14 +112,14 @@ function renderPainel() {
     + kpi('Aplicação no banco', money0(t.apl), 'Fora do resultado do ano');
   const ry = pick(y, null).filter(r => r.n === 'Receita' || r.n === 'Despesa');
   const byc = [...groupSum(ry, 'cc')].map(([k, v]) => ({k, v, hl: k === cc})).filter(i => Math.abs(i.v) > 0.005).sort((a, b) => b.v - a.v);
-  $('p-cc-bars').innerHTML = bars(byc, {div: true});
+  $('p-cc-bars').innerHTML = bars(byc, {div: true, kind: 'cc'});
   const rs = pick(y, cc);
   const dsp = [...groupSum(rs.filter(r => r.n === 'Despesa'), 'cat')].map(([k, v]) => ({k, v: -v})).sort((a, b) => b.v - a.v);
   const rec = [...groupSum(rs.filter(r => r.n === 'Receita'), 'cat')].map(([k, v]) => ({k, v})).sort((a, b) => b.v - a.v);
   const share = (l, tot) => l.length ? `As 10 primeiras somam ${pct(l.slice(0, 10).reduce((s, i) => s + i.v, 0) / (tot || 1))} do total de ${compact(tot)}${who}.` : '';
-  $('p-dsub').textContent = share(dsp, -t.des); $('p-rsub').textContent = share(rec, t.rec);
-  $('p-desp').innerHTML = bars(dsp.slice(0, 10), {neg: true});
-  $('p-rec').innerHTML = bars(rec.slice(0, 10));
+  $('p-dsub').textContent = (share(dsp, -t.des) + ' Clique numa categoria para ver as despesas.').trim(); $('p-rsub').textContent = (share(rec, t.rec) + ' Clique numa categoria para ver os lançamentos.').trim();
+  $('p-desp').innerHTML = bars(dsp.slice(0, 10), {neg: true, kind: 'des'}) + (dsp.length > 10 ? `<details class="mais"><summary>Ver as outras ${dsp.length - 10} categorias</summary>${bars(dsp.slice(10), {neg: true, kind: 'des'})}</details>` : '');
+  $('p-rec').innerHTML = bars(rec.slice(0, 10), {kind: 'rec'}) + (rec.length > 10 ? `<details class="mais"><summary>Ver as outras ${rec.length - 10} categorias</summary>${bars(rec.slice(10), {kind: 'rec'})}</details>` : '');
 }
 
 // ---------- COMPARATIVO ----------
@@ -209,6 +210,40 @@ function relTable(sep) {
   for (const g of D.cats) { L.push([g.cat, '(total da categoria)', '', num(g.v), num(g.a), num(g.ve), num(g.b), g.n]);
     for (const r of g.rows) L.push([g.cat, r.d, r.cc, num(r.v), num(r.a), num(r.ve), num(r.b), r.n]); }
   return {txt: L.map(l => l.map(c).join(sep)).join('\r\n'), name: `Relatorio ${D.cc === TODOS ? 'todos os centros' : D.cc} ${D.y}`.replace(/[^\p{L}\p{N} ._-]/gu, '')};
+}
+
+// ---------- DETALHE (clique numa barra do Painel) ----------
+let detRows = [], detInfo = {};
+function openDet(kind, key) {
+  const y = +$('p-ano').value, cc = $('p-cc').value;
+  let rs, titulo, sub;
+  if (kind === 'cc') { rs = pick(y, key).filter(r => r.n === 'Receita' || r.n === 'Despesa'); titulo = key; sub = `Receitas e despesas do centro em ${y}`; }
+  else { const n = kind === 'des' ? 'Despesa' : 'Receita'; rs = pick(y, cc).filter(r => r.n === n && r.cat === key);
+    titulo = key; sub = `${kind === 'des' ? 'Despesas' : 'Receitas'} de ${y}${cc === TODOS ? ', todos os centros' : ' — ' + cc}`; }
+  const sg = kind === 'des' ? -1 : 1;
+  detRows = rs.slice().sort((a, b) => (a.m || 13) - (b.m || 13) || sg * (b.v - a.v));
+  detInfo = {kind, key, y, cc, titulo, sub, sg};
+  const tot = sum(rs, 'v') * sg, ab = sum(rs, 'a') * sg, ve = sum(rs, 've') * sg;
+  $('dt-t').textContent = titulo; $('dt-s').textContent = sub;
+  $('dt-k').innerHTML = kpi(kind === 'cc' ? 'Resultado (receitas − despesas)' : 'Total', money(tot), `${INT.format(rs.length)} lançamentos`, cls(tot))
+    + kpi('Em aberto', money(ab), 'Ainda não baixado') + kpi('Vencido', money(ve), 'Vencimento passado', ve > 0 && kind !== 'rec' ? 'neg' : '');
+  const pm = Array(13).fill(0); for (const r of rs) pm[r.m ? r.m - 1 : 12] += r.v * sg;
+  const idx = [...Array(13).keys()].filter(i => pm[i]);
+  const mx = Math.max(...idx.map(i => Math.abs(pm[i])), 1);
+  $('dt-m').innerHTML = idx.length > 1 || (idx.length && idx[0] !== 12) ? idx.map(i => `<div class="mb"><div class="mbp"><i class="${pm[i] < 0 || kind === 'des' ? 'd' : 'r'}" style="height:${Math.abs(pm[i]) / mx * 100}%;opacity:1"></i></div><span>${i === 12 ? 'Sem mês' : MESES[i]}</span><b>${compact(pm[i])}</b></div>`).join('') : '';
+  const showCc = kind !== 'cc' && cc === TODOS, showCat = kind === 'cc';
+  $('dt-tab').innerHTML = `<thead><tr><th>Mês</th><th>Descrição</th>${showCc ? '<th>Centro de custo</th>' : ''}${showCat ? '<th>Categoria</th><th>Natureza</th>' : ''}<th class="num">Valor</th><th class="num">Em aberto</th><th class="num">Vencido</th><th class="num">Baixado</th></tr></thead><tbody>`
+    + detRows.map(r => `<tr><td>${r.m ? MESES[r.m - 1] : '–'}</td><td>${esc(r.d)}</td>${showCc ? `<td>${esc(r.cc)}</td>` : ''}${showCat ? `<td>${esc(r.cat)}</td><td><span class="tag">${esc(r.n)}</span></td>` : ''}${['v', 'a', 've', 'b'].map(f => `<td class="num ${cls(r[f])}">${N2.format(r[f])}</td>`).join('')}</tr>`).join('')
+    + `<tr class="tot"><td colspan="${2 + (showCc ? 1 : 0) + (showCat ? 2 : 0)}">Total</td>${['v', 'a', 've', 'b'].map(f => `<td class="num ${cls(sum(rs, f))}">${N2.format(sum(rs, f))}</td>`).join('')}</tr></tbody>`;
+  const dlg = $('dt');
+  if (!dlg.open) { try { dlg.showModal(); } catch { dlg.setAttribute('open', ''); } }
+  dlg.querySelector('.dtb').scrollTop = 0;
+}
+function detTable(sep) {
+  const c = s => sep === ';' ? cellCSV(s) : String(s).replace(/\t|\n/g, ' ');
+  const L = [[`${detInfo.titulo} — ${detInfo.sub}`], [], ['Mês', 'Descrição', 'Centro de custo', 'Categoria', 'Natureza', 'Valor', 'Em aberto', 'Vencido', 'Baixado (líquido)'],
+    ...detRows.map(r => [r.m ? MESES[r.m - 1] : '', r.d, r.cc, r.cat, r.n, numCSV(r.v), numCSV(r.a), numCSV(r.ve), numCSV(r.b)])];
+  return L.map(l => l.map(c).join(sep)).join('\r\n');
 }
 
 // ---------- RELATÓRIO MENSAL ----------
@@ -547,6 +582,17 @@ drop.addEventListener('drop', e => { e.preventDefault(); drop.classList.remove('
 $('u-prev').addEventListener('change', e => { const s = e.target.closest('[data-blk]'); if (!s) return; st.pending.blocks[+s.dataset.blk].ySel = s.value ? +s.value : null; renderPreview(); });
 $('u-prev').addEventListener('click', e => { if (e.target.id === 'u-ok') applyPending(); if (e.target.id === 'u-no') { st.pending = null; $('u-prev').innerHTML = ''; } });
 
+// barras clicáveis do Painel → detalhe
+for (const id of ['p-cc-bars', 'p-desp', 'p-rec']) {
+  $(id).addEventListener('click', e => { const b = e.target.closest('.br.clk'); if (b) openDet(b.dataset.kind, b.dataset.key); });
+  $(id).addEventListener('keydown', e => { const b = e.target.closest('.br.clk'); if (b && (e.key === 'Enter' || e.key === ' ')) { e.preventDefault(); openDet(b.dataset.kind, b.dataset.key); } });
+}
+$('dt-x').addEventListener('click', () => $('dt').close());
+$('dt').addEventListener('click', e => { if (e.target === $('dt')) $('dt').close(); });
+$('dt-copy').addEventListener('click', () => copy($('dt-copy'), detTable('\t')));
+$('dt-csv').addEventListener('click', () => save($('dt-csv'), `Lancamentos ${detInfo.titulo} ${detInfo.y}`.replace(/[^\p{L}\p{N} ._-]/gu, ''), detTable(';')));
+$('dt-mes').addEventListener('click', () => { $('dt').close(); $('m-ano').value = String(detInfo.y); $('m-cc').value = detInfo.kind === 'cc' ? detInfo.key : detInfo.cc;
+  st.mOpen = new Set(detInfo.kind === 'des' ? [detInfo.key] : []); location.hash = 'mensal'; });
 $('r-print').addEventListener('click', () => window.print());
 for (const id of ['m-ano', 'm-cc']) $(id).addEventListener('change', () => { st.mOpen.clear(); renderMensal(); });
 const toggleM = tr => { const c = tr.dataset.cat; st.mOpen.has(c) ? st.mOpen.delete(c) : st.mOpen.add(c); renderMensal(); };
