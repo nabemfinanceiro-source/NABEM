@@ -424,7 +424,12 @@ function fromContaAzul(txt) {
     const all = p.anos[y] || [], rows = all.filter(ok).map(r => [String(r[0]), String(r[1]), String(r[2]), r[3], r[4], r[5], r[6], (r[7] >= 1 && r[7] <= 12) ? r[7] : null]);
     const av = all.length - rows.length ? [`${all.length - rows.length} linhas fora do formato foram ignoradas.`] : [];
     return {y: +y, rows, avisos: av}; }).sort((a, b) => a.y - b.y);
-  return {formato: `Conta Azul: ${p.relatorio || 'relatório'}, gerado em ${dateBR(p.geradoEm)}`, file: 'Conta Azul (automático)', blocks};
+  const parcelas = [];
+  for (const y of Object.keys(p.parcelas || {}).filter(y => /^\d{4}$/.test(y))) for (const a of p.parcelas[y] || []) {
+    if (!Array.isArray(a) || !a[0] || !isFinite(a[3])) continue;
+    parcelas.push({id: String(a[0]), ano: +y, venc: a[1] || null, pag: a[2] || null, valor: a[3], pago: a[4] || 0, aberto: a[5] || 0, nome: a[6] || '', doc: a[7] || '', conta: a[8] || '',
+      descricao: a[9] || '', categoria: a[10] || '', centro: a[11] || '', status: a[12] || ''}); }
+  return {formato: `Conta Azul: ${p.relatorio || 'relatório'}, gerado em ${dateBR(p.geradoEm)}`, file: 'Conta Azul (automático)', blocks, parcelas};
 }
 function onPaste(txt) {
   const box = $('u-prev');
@@ -436,7 +441,7 @@ function onPaste(txt) {
   } catch (e) { box.innerHTML = `<div class="msg">Não consegui ler os dados colados (${esc(e.message || e)}). Copie de novo no Conta Azul.</div>`; }
 }
 let bmCode = '';
-fetch('extrator.min.js?v=2').then(r => r.text()).then(c => { bmCode = 'javascript:' + encodeURIComponent(c.trim()); $('u-bm').href = bmCode; }).catch(() => {});
+fetch('extrator.min.js?v=3').then(r => r.text()).then(c => { bmCode = 'javascript:' + encodeURIComponent(c.trim()); $('u-bm').href = bmCode; }).catch(() => {});
 
 // ---------- CARREGAR: tela ----------
 function renderBase() {
@@ -477,6 +482,7 @@ function renderPreview() {
         + `<td class="num mut">${y ? `${INT.format(cur.length)} · ${money(sum(cur, 'v'))}` : '—'}</td></tr>`
         + (b.avisos.length ? `<tr><td colspan="4"><div class="msg" style="margin:4px 0">${b.avisos.map(esc).join('<br>')}</div></td></tr>` : ''); }).join('')
     + '</tbody></table></div>'
+    + (p.parcelas && p.parcelas.length ? `<p class="note">Inclui ${INT.format(p.parcelas.length)} parcelas com favorecido e data de pagamento, usadas na Conciliação bancária. As conciliações salvas dos últimos meses são cruzadas de novo automaticamente.</p>` : '')
     + `<p class="note">Ao confirmar, os anos acima substituem os mesmos anos da base. ${me.papel === 'editor' ? 'A nova base fica disponível para toda a equipe.' : 'Seu acesso é de leitura: peça a um editor para confirmar esta carga.'}</p>`
     + `<div style="display:flex;gap:10px;flex-wrap:wrap;margin-top:10px"><button class="btn pri" type="button" id="u-ok" ${p.blocks.every(b => b.y || b.ySel) && me.papel === 'editor' ? '' : 'disabled'}>Confirmar e substituir</button><button class="btn" type="button" id="u-no">Cancelar</button></div><div id="u-res"></div>`;
 }
@@ -492,9 +498,22 @@ async function applyPending() {
     btn.disabled = false; btn.textContent = 'Confirmar e substituir';
     $('u-res').innerHTML = `<div class="msg">Não foi possível salvar: ${esc(error.message)}</div>`; return;
   }
+  let extra = '';
+  if (p.parcelas && p.parcelas.length) {
+    const pa = [...new Set(p.parcelas.map(x => x.ano))];
+    const r2 = await sb.rpc('substituir_parcelas', {p_anos: pa, p_parcelas: p.parcelas});
+    if (r2.error) extra = ` As parcelas para a conciliação não foram gravadas: ${esc(r2.error.message)}.`;
+    else {
+      extra = ` ${INT.format(r2.data)} parcelas gravadas para a conciliação.`;
+      try { await loadConc(); const lim = new Date(); lim.setMonth(lim.getMonth() - 2); const desde = lim.toISOString().slice(0, 7);
+        const ms = CONC.heads.map(h => h.mes).filter(m => m >= desde);
+        if (ms.length) { const n = await recruzarMeses(ms); extra += ` Conciliação cruzada de novo: ${n} ${n === 1 ? 'mês' : 'meses'}.`; } }
+      catch (e) { extra += ` Não consegui refazer a conciliação: ${esc(e.message || e)}.`; }
+    }
+  }
   st.pending = null;
   await loadAll();
-  $('u-prev').innerHTML = `<div class="msg ok">Base atualizada: ${INT.format(data)} lançamentos de ${esc(anos.join(', '))} gravados. Toda a equipe já vê os novos números.</div>`;
+  $('u-prev').innerHTML = `<div class="msg ok">Base atualizada: ${INT.format(data)} lançamentos de ${esc(anos.join(', '))} gravados. Toda a equipe já vê os novos números.${extra}</div>`;
 }
 
 // ---------- Supabase: leitura e login ----------
@@ -509,6 +528,7 @@ async function loadAll() {
   }
   const {data: cg} = await sb.from('cargas').select('quando,origem,anos,n,avisos,por').order('quando', {ascending: false}).limit(20);
   history = cg || [];
+  await loadConc();
   const h = history[0];
   setBase({meta: h ? {origem: h.origem, carregadoEm: h.quando, por: h.por, avisos: h.avisos} : {}, rows});
 }
@@ -538,15 +558,191 @@ async function doLogin(kind) {
   if (kind === 'up' && !r.data.session) $('lg-msg').innerHTML = '<div class="msg ok">Cadastro feito. Abra o e-mail de confirmação que chegou, clique no link e depois entre aqui com a mesma senha.</div>';
 }
 
+// ---------- CONCILIAÇÃO BANCÁRIA ----------
+const C = window.NABEMConc;
+let PARC = null, CONC = {heads: [], itens: []};
+const REVS = ['', 'Lançado no Conta Azul', 'Não precisa lançar', 'Em análise'];
+const zst = {page: 0, prev: null};
+const mesTxt = m => { const [y, mm] = String(m).split('-'); return `${MESES[+mm - 1] || mm}/${y}`; };
+const dBR = d => d ? String(d).slice(0, 10).split('-').reverse().join('/') : '';
+const tagSit = s => `<span class="tag ${s === C.SIT.L ? 'ok' : C.PENDENTES.includes(s) ? 'n' : 'w'}">${esc(s)}</span>`;
+async function loadParcelas(force) {
+  if (PARC && !force) return PARC;
+  const out = [];
+  for (let from = 0; ; from += 1000) {
+    const {data, error} = await sb.from('parcelas').select('id,ano,venc,pag,valor,pago,aberto,nome,doc,conta,descricao,categoria,centro,status').order('id').range(from, from + 999);
+    if (error) throw new Error(error.message);
+    out.push(...data); if (data.length < 1000) break;
+  }
+  return (PARC = out);
+}
+async function loadConc() {
+  const {data: hs, error} = await sb.from('conciliacoes').select('*').order('mes', {ascending: false});
+  if (error) { CONC = {heads: [], itens: [], erro: error.message}; return; }
+  const its = [];
+  for (let from = 0; ; from += 1000) {
+    const {data, error: e2} = await sb.from('conciliacao_itens').select('*').order('mes', {ascending: false}).order('ordem').range(from, from + 999);
+    if (e2) break; its.push(...data); if (data.length < 1000) break;
+  }
+  CONC = {heads: hs || [], itens: its.map(i => ({...i, valor: +i.valor, parcela_valor: i.parcela_valor == null ? null : +i.parcela_valor}))};
+}
+async function onExtrato(f) {
+  const box = $('z-prev'); if (!f) return;
+  if (!window.XLSX || !C) { box.innerHTML = '<div class="msg">O leitor de Excel ainda não carregou. Aguarde alguns segundos e tente de novo.</div>'; return; }
+  box.innerHTML = `<div class="msg ok">Lendo ${esc(f.name)} e buscando as parcelas do Conta Azul…</div>`;
+  try {
+    const wb = XLSX.read(await f.arrayBuffer(), {type: 'array'});
+    const aoa = XLSX.utils.sheet_to_json(wb.Sheets[wb.SheetNames[0]], {header: 1, raw: true, defval: ''});
+    const ext = C.lerExtrato(aoa, f.name);
+    const parc = await loadParcelas(true);
+    if (!parc.length) { box.innerHTML = '<div class="msg">Ainda não há parcelas do Conta Azul no aplicativo. Faça uma carga em <a href="#carregar">Carregar dados</a> pelo favorito NABEM ← Conta Azul (versão nova) e volte aqui.</div>'; return; }
+    zst.prev = C.cruzar(ext, parc); zst.prev.arquivo = f.name; renderZPrev();
+  } catch (e) { box.innerHTML = `<div class="msg">Não consegui ler o extrato: ${esc(e.message || e)}</div>`; }
+}
+function sitTable(itens) {
+  const by = {}; for (const i of itens) { const k = i.tipo + '|' + i.situacao; const a = by[k] || (by[k] = {t: i.tipo, s: i.situacao, n: 0, v: 0}); a.n++; a.v += i.valor; }
+  const ord = [C.SIT.N, C.SIT.Q, C.SIT.P, C.SIT.V, C.SIT.L, C.SIT.ALTO, C.SIT.LOTE];
+  return `<table><thead><tr><th>Tipo</th><th>Situação</th><th class="num">Movimentos</th><th class="num">Valor</th></tr></thead><tbody>`
+    + Object.values(by).sort((a, b) => b.t.localeCompare(a.t) || ord.indexOf(a.s) - ord.indexOf(b.s)).map(a => `<tr><td>${esc(a.t)}</td><td>${tagSit(a.s)}</td><td class="num">${INT.format(a.n)}</td><td class="num ${cls(a.v)}">${money(a.v)}</td></tr>`).join('')
+    + '</tbody></table>';
+}
+function renderZPrev() {
+  const p = zst.prev, ja = CONC.heads.find(h => h.mes === p.info.mes && h.banco === p.info.banco);
+  $('z-prev').innerHTML = `<h3 style="margin:20px 0 6px;font-size:18px">Prévia: ${esc(mesTxt(p.info.mes))} · ${esc(p.info.banco)}</h3>`
+    + `<p class="sub" style="margin:0 0 10px">${esc(p.arquivo)} · período ${esc(p.info.periodo)} · ${INT.format(p.itens.length)} movimentos · ${INT.format(PARC.length)} parcelas do Conta Azul</p>`
+    + `<div class="scroll">${sitTable(p.itens)}</div>`
+    + `<p class="note">${ja ? 'Este mês já tem conciliação salva: ela será atualizada, e as revisões e observações feitas continuam.' : 'Ao salvar, o mês fica guardado para toda a equipe.'}</p>`
+    + `<div style="display:flex;gap:10px;flex-wrap:wrap;margin-top:10px"><button class="btn pri" type="button" id="z-ok" ${me.papel === 'editor' ? '' : 'disabled'}>Salvar conciliação</button><button class="btn" type="button" id="z-no">Cancelar</button></div><div id="z-pres"></div>`
+    + (me.papel === 'editor' ? '' : '<div class="msg">Seu acesso é de leitura: peça a um editor para salvar.</div>');
+}
+async function salvarConc(r, arquivo) {
+  const {error} = await sb.rpc('salvar_conciliacao', {p_mes: r.info.mes, p_banco: r.info.banco, p_arquivo: arquivo || r.info.arquivo || '', p_periodo: r.info.periodo || '', p_resumo: r.resumo, p_itens: r.itens});
+  if (error) throw new Error(error.message);
+}
+async function saveZPrev() {
+  const p = zst.prev, b = $('z-ok'); b.disabled = true; b.textContent = 'Salvando…';
+  try { await salvarConc(p, p.arquivo); } catch (e) { b.disabled = false; b.textContent = 'Salvar conciliação'; $('z-pres').innerHTML = `<div class="msg">Não foi possível salvar: ${esc(e.message)}</div>`; return; }
+  zst.prev = null; await loadConc();
+  $('z-mes').value = p.info.mes; zst.page = 0;
+  $('z-prev').innerHTML = `<div class="msg ok">Conciliação de ${esc(mesTxt(p.info.mes))} salva com ${INT.format(p.itens.length)} movimentos.</div>`;
+  renderConc();
+}
+// Refaz o cruzamento dos meses salvos com as parcelas atuais do Conta Azul (mantém revisões)
+async function recruzarMeses(meses) {
+  const parc = await loadParcelas(true); let n = 0;
+  for (const h of CONC.heads.filter(h => !meses || meses.includes(h.mes))) {
+    const its = CONC.itens.filter(i => i.mes === h.mes && i.banco === h.banco);
+    if (!its.length) continue;
+    await salvarConc(C.recruzar(its, {mes: h.mes, banco: h.banco, periodo: h.periodo, arquivo: h.arquivo}, parc), h.arquivo); n++;
+  }
+  await loadConc(); return n;
+}
+const pendente = i => C.PENDENTES.includes(i.situacao) && !['Lançado no Conta Azul', 'Não precisa lançar'].includes(i.revisao);
+function zRows() {
+  const mes = $('z-mes').value, tipo = $('z-tipo').value, sit = $('z-sit').value, rev = $('z-rev').value, q = C.norm($('z-q').value);
+  return CONC.itens.filter(i => (!mes || mes === 'Todos' || i.mes === mes)
+    && (tipo === 'Todas' || i.tipo === (tipo === 'Saídas' ? 'Saída' : 'Entrada'))
+    && (sit === 'Todas' || (sit === 'Pendentes' ? pendente(i) : i.situacao === sit))
+    && (rev === 'Todas' || (rev === 'Sem revisão' ? !i.revisao : i.revisao === rev))
+    && (!q || C.norm(i.nome + ' ' + i.historico + ' ' + i.parcela + ' ' + i.obs + ' ' + N2.format(Math.abs(i.valor))).includes(q)));
+}
+function renderConc() {
+  const ms = [...new Set(CONC.heads.map(h => h.mes))].sort().reverse();
+  opts($('z-mes'), ms, $('z-mes').value || ms[0], 'Todos');
+  for (const o of $('z-mes').options) if (o.value !== 'Todos') { const v = o.value; o.value = v; o.textContent = mesTxt(v); }
+  if (!$('z-sit').options.length) { opts($('z-sit'), Object.values(C.SIT), 'Pendentes', 'Pendentes'); $('z-sit').insertAdjacentHTML('beforeend', '<option>Todas</option>'); $('z-sit').value = 'Pendentes'; }
+  if (!$('z-rev').options.length) opts($('z-rev'), ['Sem revisão', ...REVS.slice(1)], 'Todas', 'Todas');
+  if (CONC.erro) { $('z-sub').textContent = 'Erro ao ler as conciliações: ' + CONC.erro; return; }
+  if (!CONC.heads.length) { $('z-sub').textContent = 'Nenhuma conciliação salva ainda. Envie o extrato do mês acima.'; $('z-k').innerHTML = ''; $('z-tab').innerHTML = ''; $('z-pg').innerHTML = ''; $('z-res').innerHTML = ''; return; }
+  const mes = $('z-mes').value, base = CONC.itens.filter(i => mes === 'Todos' || i.mes === mes), hs = CONC.heads.filter(h => mes === 'Todos' || h.mes === mes);
+  $('z-sub').innerHTML = hs.map(h => `<b>${esc(mesTxt(h.mes))}</b> · ${esc(h.banco)} · ${esc(h.arquivo)} · cruzado em ${esc(dateBR(h.atualizado_em))}`).join('<br>');
+  const sai = base.filter(i => i.tipo === 'Saída'), pend = sai.filter(pendente), lan = sai.filter(i => i.situacao === C.SIT.L), conf = sai.filter(i => i.situacao === C.SIT.V && !i.revisao);
+  const alto = base.filter(i => i.situacao === C.SIT.ALTO && pendente(i));
+  $('z-k').innerHTML = kpi('Saídas pendentes de lançar', INT.format(pend.length), money(sum(pend, 'valor')), pend.length ? 'neg' : '')
+    + kpi('Saídas para conferir', INT.format(conf.length), money(sum(conf, 'valor')))
+    + kpi('Saídas já lançadas', INT.format(lan.length), money(sum(lan, 'valor')))
+    + kpi('Entradas altas sem lançamento', INT.format(alto.length), money(sum(alto, 'valor')), alto.length ? 'neg' : '');
+  const rs = zRows().sort((a, b) => b.mes.localeCompare(a.mes) || a.ordem - b.ordem), PG = 100, pages = Math.max(1, Math.ceil(rs.length / PG));
+  zst.page = Math.min(zst.page, pages - 1);
+  const ed = me.papel === 'editor';
+  $('z-tab').innerHTML = `<thead><tr><th>Data</th><th>Favorecido / histórico</th><th class="num">Valor</th><th>Situação</th><th>Parecido no Conta Azul</th><th>Revisão</th><th>Observação</th></tr></thead><tbody>`
+    + rs.slice(zst.page * PG, zst.page * PG + PG).map(i => `<tr data-ch="${esc(i.chave)}"><td data-l="Data">${dBR(i.data)}</td>`
+      + `<td class="fav" data-l="Favorecido">${esc(i.nome || i.historico)}<br><span class="mut" style="font-size:12px">${esc(i.nome ? i.historico : '')}${i.nome ? ' · ' : ''}${esc(i.grupo)}</span></td>`
+      + `<td class="num ${cls(i.valor)}" data-l="Valor">${money(i.valor)}</td><td data-l="Situação">${tagSit(i.situacao)}</td>`
+      + `<td class="ca" data-l="Conta Azul">${i.parcela ? `${esc(i.parcela)}<br>${money(i.parcela_valor)} · ${dBR(i.parcela_data)}` : ''}</td>`
+      + `<td data-l="Revisão">${ed ? `<select data-f="rev" aria-label="Revisão">${REVS.map(r => `<option value="${esc(r)}"${r === i.revisao ? ' selected' : ''}>${esc(r || '—')}</option>`).join('')}</select>` : esc(i.revisao)}</td>`
+      + `<td data-l="Observação">${ed ? `<input data-f="obs" value="${esc(i.obs)}" aria-label="Observação" placeholder="Anotação">` : esc(i.obs)}</td></tr>`).join('')
+    + (rs.length ? `<tr class="tot"><td colspan="2">${INT.format(rs.length)} movimentos</td><td class="num ${cls(sum(rs, 'valor'))}">${money(sum(rs, 'valor'))}</td><td colspan="4"></td></tr>` : '<tr><td colspan="7" class="mut">Nenhum movimento com estes filtros.</td></tr>') + '</tbody>';
+  $('z-pg').innerHTML = pages > 1 ? `<button class="btn" data-pg="-1" ${zst.page ? '' : 'disabled'}>Anterior</button><span>Página ${zst.page + 1} de ${pages}</span><button class="btn" data-pg="1" ${zst.page < pages - 1 ? '' : 'disabled'}>Próxima</button>` : '';
+  // entradas: lotes do Conta Azul × grupos do extrato
+  const hm = hs.filter(h => h.resumo && h.resumo.grupos);
+  $('z-res').innerHTML = hm.map(h => `<h3 style="font-size:18px;margin:0 0 8px">Entradas de ${esc(mesTxt(h.mes))}: extrato × lotes no Conta Azul</h3><div class="cols"><div class="scroll"><table><thead><tr><th>No extrato, por tipo</th><th class="num">Mov.</th><th class="num">Valor</th></tr></thead><tbody>`
+    + h.resumo.grupos.map(g => `<tr><td>${esc(g.grupo)}</td><td class="num">${INT.format(g.n)}</td><td class="num">${money(g.v)}</td></tr>`).join('')
+    + `<tr class="tot"><td>Total</td><td class="num">${INT.format(h.resumo.grupos.reduce((s, g) => s + g.n, 0))}</td><td class="num">${money(h.resumo.grupos.reduce((s, g) => s + g.v, 0))}</td></tr></tbody></table></div>`
+    + `<div class="scroll"><table><thead><tr><th>No Conta Azul, receitas do mês (por categoria)</th><th class="num">Parc.</th><th class="num">Valor</th></tr></thead><tbody>`
+    + (h.resumo.lotes || []).map(g => `<tr><td>${esc(g.categoria)}</td><td class="num">${INT.format(g.n)}</td><td class="num">${money(g.v)}</td></tr>`).join('')
+    + `<tr class="tot"><td>Total</td><td class="num">${INT.format((h.resumo.lotes || []).reduce((s, g) => s + g.n, 0))}</td><td class="num">${money((h.resumo.lotes || []).reduce((s, g) => s + g.v, 0))}</td></tr></tbody></table></div></div>`).join('<div style="height:28px"></div>');
+}
+function zXls() {
+  if (!window.XLSX) return;
+  // o Excel leva todos os movimentos do(s) mês(es) escolhido(s), com filtro em cada coluna
+  const mes = $('z-mes').value;
+  const rs = CONC.itens.filter(i => !mes || mes === 'Todos' || i.mes === mes).sort((a, b) => a.mes.localeCompare(b.mes) || a.ordem - b.ordem);
+  const linha = i => ({'Mês': mesTxt(i.mes), 'Data': dBR(i.data), 'Tipo': i.tipo, 'Grupo': i.grupo, 'Favorecido': i.nome, 'Histórico': i.historico, 'CPF/CNPJ': i.doc,
+    'Valor': i.valor, 'Situação': i.situacao, 'Parecido no Conta Azul': i.parcela, 'Valor no Conta Azul': i.parcela_valor, 'Data no Conta Azul': dBR(i.parcela_data),
+    'Revisão': i.revisao, 'Observação': i.obs, 'Banco': i.banco});
+  const wb = XLSX.utils.book_new();
+  const add = (nome, dados, larg) => {
+    const ws = XLSX.utils.json_to_sheet(dados.length ? dados : [{'': 'Nenhum movimento'}]);
+    if (dados.length) { ws['!autofilter'] = {ref: ws['!ref']}; ws['!cols'] = Object.keys(dados[0]).map(k => ({wch: larg[k] || 14}));
+      const r = XLSX.utils.decode_range(ws['!ref']);
+      for (let c = r.s.c; c <= r.e.c; c++) { const h = XLSX.utils.encode_cell({r: 0, c}); if (/^Valor/.test(ws[h]?.v)) for (let y = 1; y <= r.e.r; y++) { const a = ws[XLSX.utils.encode_cell({r: y, c})]; if (a && a.t === 'n') a.z = '#,##0.00;[Red]-#,##0.00'; } } }
+    XLSX.utils.book_append_sheet(wb, ws, nome);
+  };
+  const L = {'Favorecido': 34, 'Histórico': 28, 'Situação': 38, 'Parecido no Conta Azul': 48, 'Observação': 30, 'Grupo': 24, 'Banco': 26, 'Revisão': 22, 'Mês': 10, 'Data': 11, 'Tipo': 9};
+  const res = {}; for (const i of rs) { const k = [i.mes, i.tipo, i.situacao].join('|'); const a = res[k] || (res[k] = {'Mês': mesTxt(i.mes), 'Tipo': i.tipo, 'Situação': i.situacao, 'Movimentos': 0, 'Valor': 0, 'Pendentes após revisão': 0}); a.Movimentos++; a.Valor = Math.round((a.Valor + i.valor) * 100) / 100; if (pendente(i)) a['Pendentes após revisão']++; }
+  add('Resumo', Object.values(res), {'Situação': 40, 'Mês': 10, 'Pendentes após revisão': 22});
+  add('Saídas', rs.filter(i => i.tipo === 'Saída').map(linha), L);
+  add('Entradas', rs.filter(i => i.tipo === 'Entrada').map(linha), L);
+  const lot = []; for (const h of CONC.heads.filter(h => rs.some(i => i.mes === h.mes))) for (const g of (h.resumo?.lotes || [])) lot.push({'Mês': mesTxt(h.mes), 'Categoria no Conta Azul': g.categoria, 'Parcelas': g.n, 'Valor': g.v});
+  add('Lotes no Conta Azul', lot, {'Categoria no Conta Azul': 44});
+  const ms = [...new Set(rs.map(i => i.mes))];
+  XLSX.writeFile(wb, `Conciliacao bancaria NABEM ${ms.length === 1 ? mesTxt(ms[0]).replace('/', ' ') : 'todos os meses'}.xlsx`);
+}
+async function revisar(tr, campo, valor) {
+  const i = CONC.itens.find(x => x.chave === tr.dataset.ch); if (!i) return;
+  const novo = {revisao: campo === 'rev' ? valor : i.revisao, obs: campo === 'obs' ? valor : i.obs};
+  const {error} = await sb.rpc('revisar_item', {p_chave: i.chave, p_revisao: novo.revisao, p_obs: novo.obs});
+  if (error) { $('z-msg').innerHTML = `<div class="msg">Não foi possível gravar a revisão: ${esc(error.message)}</div>`; return; }
+  Object.assign(i, novo); $('z-msg').innerHTML = '';
+  if (campo === 'rev') renderConc();
+}
+$('z-file').addEventListener('change', e => { onExtrato(e.target.files[0]); e.target.value = ''; });
+{ const d = $('z-drop'); d.addEventListener('dragover', e => { e.preventDefault(); d.classList.add('over'); }); d.addEventListener('dragleave', () => d.classList.remove('over'));
+  d.addEventListener('drop', e => { e.preventDefault(); d.classList.remove('over'); onExtrato(e.dataTransfer.files[0]); }); }
+$('z-prev').addEventListener('click', e => { if (e.target.id === 'z-ok') saveZPrev(); if (e.target.id === 'z-no') { zst.prev = null; $('z-prev').innerHTML = ''; } });
+for (const id of ['z-mes', 'z-tipo', 'z-sit', 'z-rev']) $(id).addEventListener('change', () => { zst.page = 0; renderConc(); });
+let zT; $('z-q').addEventListener('input', () => { clearTimeout(zT); zT = setTimeout(() => { zst.page = 0; renderConc(); }, 200); });
+$('z-pg').addEventListener('click', e => { const d = +e.target.closest('[data-pg]')?.dataset.pg; if (!d) return; zst.page += d; renderConc(); $('z-tab').scrollIntoView({block: 'start'}); });
+$('z-tab').addEventListener('change', e => { const f = e.target.dataset.f, tr = e.target.closest('tr'); if (f && tr) revisar(tr, f, e.target.value); });
+$('z-xls').addEventListener('click', zXls);
+$('z-re').addEventListener('click', async () => {
+  const b = $('z-re'); if (me.papel !== 'editor') { $('z-msg').innerHTML = '<div class="msg">Só editores podem refazer o cruzamento.</div>'; return; }
+  b.disabled = true; b.textContent = 'Cruzando…';
+  try { const mes = $('z-mes').value; const n = await recruzarMeses(mes === 'Todos' ? null : [mes]); $('z-msg').innerHTML = `<div class="msg ok">${n} ${n === 1 ? 'mês cruzado' : 'meses cruzados'} de novo com as parcelas atuais do Conta Azul. As revisões foram mantidas.</div>`; renderConc(); }
+  catch (e) { $('z-msg').innerHTML = `<div class="msg">Não foi possível cruzar: ${esc(e.message || e)}</div>`; }
+  b.disabled = false; b.textContent = 'Cruzar de novo';
+});
+
 // ---------- navegação e eventos ----------
-const VIEWS = ['painel', 'comparativo', 'relatorio', 'mensal', 'lancamentos', 'carregar'];
+const VIEWS = ['painel', 'comparativo', 'relatorio', 'mensal', 'lancamentos', 'conciliacao', 'carregar'];
 const curView = () => VIEWS.includes(location.hash.slice(1)) ? location.hash.slice(1) : 'painel';
 function render() {
   const v = curView();
   for (const n of VIEWS) $('v-' + n).hidden = n !== v;
   for (const a of $('nav').querySelectorAll('a')) { if (a.getAttribute('href') === '#' + v) a.setAttribute('aria-current', 'page'); else a.removeAttribute('aria-current'); }
-  if (!R.length && v !== 'carregar') return;
-  ({painel: renderPainel, comparativo: renderComp, relatorio: renderRel, mensal: renderMensal, lancamentos: renderLanc, carregar: renderBase})[v]();
+  if (!R.length && v !== 'carregar' && v !== 'conciliacao') return;
+  ({painel: renderPainel, comparativo: renderComp, relatorio: renderRel, mensal: renderMensal, lancamentos: renderLanc, conciliacao: renderConc, carregar: renderBase})[v]();
 }
 addEventListener('hashchange', () => { render(); scrollTo(0, 0); });
 for (const id of ['p-ano', 'p-cc']) $(id).addEventListener('change', renderPainel);

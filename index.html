@@ -55,6 +55,7 @@ body.anon nav,body.anon main .view{display:none!important}
       <a href="#relatorio">Relatório por centro</a>
       <a href="#mensal">Relatório mensal</a>
       <a href="#lancamentos">Lançamentos</a>
+      <a href="#conciliacao">Conciliação bancária</a>
       <a href="#carregar">Carregar dados</a>
     </nav>
   </div>
@@ -252,6 +253,53 @@ tr.sub td{background:var(--soft);font-size:13px}
   <div class="pager" id="l-pg"></div>
 </div>
 
+<!-- CONCILIACAO -->
+<style>
+.tag.n{background:light-dark(#fde3de,#4a2520);color:var(--neg)}.tag.ok{background:light-dark(#dff3ea,#173a2f);color:var(--pos)}.tag.w{background:light-dark(#fdf0cf,#3d3417);color:light-dark(#7a5a00,#f2c14e)}
+#z-tab select,#z-tab input{min-height:36px;font-size:14px;padding:4px 8px;border:1px solid var(--line);border-radius:8px;background:var(--bg);max-width:15em}
+#z-tab td.fav{min-width:14em;max-width:20em}#z-tab td.ca{min-width:12em}#z-tab td.ca{max-width:22em;font-size:13px;color:var(--mut)}
+</style>
+<div class="view" id="v-conciliacao" hidden>
+  <div class="lead"><div><h1>Conciliação bancária</h1><p>Cruza o extrato do banco com as parcelas do Conta Azul pelo valor, pelo nome (ou CPF/CNPJ) e pela data, e mostra o que ainda não foi lançado. Cada mês fica guardado aqui e pode ser cruzado de novo depois de novos lançamentos no Conta Azul.</p></div></div>
+  <div class="cols">
+    <section class="card">
+      <h2>Novo extrato</h2>
+      <p class="sub">Excel do extrato do Itaú (<i>Extrato / Lançamentos</i>, com as colunas Data, Lançamento, Razão Social, CPF/CNPJ e Valor). Enviar de novo o mesmo mês atualiza a conciliação e mantém as revisões já feitas.</p>
+      <label class="drop" id="z-drop"><strong>Escolher ou arrastar o extrato aqui</strong><span class="mut">Ex.: Extrato_Lançamentos DEZ 26.xlsx</span>
+        <input type="file" id="z-file" accept=".xlsx,.xls" hidden></label>
+      <div id="z-prev"></div>
+    </section>
+    <section class="card">
+      <h2>Como o cruzamento funciona</h2>
+      <ol class="how" style="margin-top:10px">
+        <li><b>Lançado</b>: há no Conta Azul uma parcela com o mesmo valor e o mesmo favorecido (nome ou CPF/CNPJ), paga ou vencendo até 10 dias antes ou depois.</li>
+        <li><b>Conferir</b>: o valor bate com uma parcela de até 5 dias de diferença, mas o nome é outro.</li>
+        <li><b>Provável não lançado</b>: o favorecido tem parcela perto da data, mas com outro valor.</li>
+        <li><b>Não lançado</b>: nada parecido, ou só existe o lançamento do mês anterior (contas que se repetem).</li>
+        <li><b>Entradas</b>: como o Conta Azul registra as entradas em lotes mensais (Bazar, Cantina, Sócios…), elas são conferidas pelo total. Entradas de R$ 5.000 ou mais sem lançamento aparecem em destaque.</li>
+      </ol>
+      <p class="note">As parcelas vêm do Conta Azul a cada carga em <a href="#carregar">Carregar dados</a>. Carregue antes de cruzar para usar os lançamentos mais recentes.</p>
+    </section>
+  </div>
+  <section class="card" style="margin-top:36px">
+    <h2>Conciliações</h2><p class="sub" id="z-sub">Nenhuma conciliação salva ainda.</p>
+    <div class="filters" style="margin-bottom:14px">
+      <label>Mês<select id="z-mes"></select></label>
+      <label>Tipo<select id="z-tipo"><option>Saídas</option><option>Entradas</option><option>Todas</option></select></label>
+      <label>Situação<select id="z-sit"></select></label>
+      <label>Revisão<select id="z-rev"></select></label>
+      <label style="flex:1 1 200px">Buscar<input type="search" id="z-q" placeholder="Nome, histórico ou valor"></label>
+      <button class="btn" id="z-re" type="button">Cruzar de novo</button>
+      <button class="btn pri" id="z-xls" type="button">Baixar Excel</button>
+    </div>
+    <div class="kpis sm" id="z-k"></div>
+    <div id="z-msg"></div>
+    <div class="scroll"><table id="z-tab" class="stack"></table></div>
+    <div class="pager" id="z-pg"></div>
+    <div id="z-res" style="margin-top:28px"></div>
+  </section>
+</div>
+
 <!-- CARREGAR -->
 <style>
 .drop{display:block;margin-top:6px;border:2px dashed var(--line);border-radius:14px;padding:32px 20px;text-align:center;background:var(--soft);cursor:pointer}
@@ -306,6 +354,7 @@ ol.how{padding-left:20px;margin:0;font-size:15px}ol.how li{margin-bottom:8px}
 <script src="https://cdnjs.cloudflare.com/ajax/libs/xlsx/0.18.5/xlsx.full.min.js" defer></script>
 <script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2.45.4/dist/umd/supabase.js" defer></script>
 <script src="config.js?v=2" defer></script>
-<script src="app.js?v=4" defer></script>
+<script src="conciliacao.js?v=5" defer></script>
+<script src="app.js?v=5" defer></script>
 </body>
 </html>

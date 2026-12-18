@@ -1,5 +1,5 @@
 (async () => {
-  // NABEM Financeiro — extrator do Conta Azul (versão 2: separa por mês de vencimento e envia direto ao aplicativo)
+  // NABEM Financeiro — extrator do Conta Azul (versão 3: separa por mês de vencimento, inclui as parcelas para a conciliação e envia direto ao aplicativo)
   const APP = 'https://nabemfinanceiro-source.github.io/NABEM/';
   const APP_ORIGIN = 'https://nabemfinanceiro-source.github.io';
   const S = 'https://services.contaazul.com/contaazul-reports/v1/reports/generation/';
@@ -25,7 +25,7 @@
   const get = async u => { const r = await fetch(u, {credentials: 'include', headers: {Accept: 'application/json'}});
     if (r.status === 401 || r.status === 403) throw new Error('sessão do Conta Azul expirada: entre de novo'); if (!r.ok) throw new Error('Conta Azul respondeu ' + r.status); return r.json(); };
   const sp = s => String(s || '').replace(/\s+/g, ' ').trim();
-  const Y = new Date().getFullYear(), anos = {}, tot = {};
+  const Y = new Date().getFullYear(), anos = {}, tot = {}, parcelas = {};
   try {
     for (const y of [Y - 1, Y]) {
       say('Gerando o relatório de ' + y + ' no Conta Azul…');
@@ -44,12 +44,21 @@
         const mm = /^\d{4}-(\d{2})/.exec(x[ix('dueDate')] || ''); const mes = mm ? +mm[1] : null;
         const k = cc + '|~|' + cat + '|~|' + d + '|~|' + mes; let a = m.get(k); if (!a) { a = [cc, cat, d, 0, 0, 0, 0, mes]; m.set(k, a); }
         a[3] += +x[ix('installmentValue')] || 0; a[4] += +x[ix('installmentUnpaidValue')] || 0; a[5] += +x[ix('pastDueValue')] || 0; a[6] += +x[ix('installmentTotalPaidValue')] || 0; }
+      // parcelas, uma por installmentId (o rateio entre centros de custo vem em linhas separadas)
+      const pm = new Map(), c = n => ix(n), d10 = v => /^\d{4}-\d{2}-\d{2}/.test(v || '') ? v.slice(0, 10) : '';
+      if (c('installmentId') >= 0) for (const x of R.slice(1)) { if (x.length !== H.length) continue;
+        const id = x[c('installmentId')]; if (!id) continue; let a = pm.get(id);
+        if (!a) { a = [id, d10(x[c('dueDate')]), d10(x[c('acquittanceDate')]), 0, 0, 0, sp(x[c('negotiatorName')]), sp(x[c('negotiatorDocument')]),
+          sp(x[c('installmentFinancialAccountName')]), sp(x[c('installmentDescription')]), sp(x[c('categoryName')]), sp(x[c('costCenterName')]), sp(x[c('installmentStatus')])]; pm.set(id, a); }
+        else if (a[11].indexOf(sp(x[c('costCenterName')])) < 0) a[11] += ' / ' + sp(x[c('costCenterName')]);
+        a[3] += +x[c('installmentValue')] || 0; a[4] += +x[c('installmentTotalPaidValue')] || 0; a[5] += +x[c('installmentUnpaidValue')] || 0; }
+      parcelas[y] = [...pm.values()].map(a => { for (const i of [3, 4, 5]) a[i] = Math.round(a[i] * 100) / 100; return a; });
       const rows = [...m.values()].map(a => [a[0], a[1], a[2], ...a.slice(3, 7).map(v => Math.round(v * 100) / 100), a[7]])
         .sort((p, q) => p[0].localeCompare(q[0], 'pt-BR') || p[1].localeCompare(q[1], 'pt-BR') || p[2].localeCompare(q[2], 'pt-BR') || (p[7] || 0) - (q[7] || 0));
       anos[y] = rows; tot[y] = {n: rows.length, v: Math.round(rows.reduce((s, r) => s + r[3], 0) * 100) / 100};
     }
   } catch (e) { say('Não foi possível concluir: ' + (e.message || e)); return; }
-  const txt = 'NABEM-CONTAAZUL:' + JSON.stringify({versao: 2, geradoEm: new Date().toISOString(), relatorio: 'Análise por centros de custo, por vencimento, mês a mês', anos, totais: tot});
+  const txt = 'NABEM-CONTAAZUL:' + JSON.stringify({versao: 3, geradoEm: new Date().toISOString(), relatorio: 'Análise por centros de custo, por vencimento, mês a mês', anos, totais: tot, parcelas});
   window.__nabemPayload = txt;
   const fmt = v => v.toLocaleString('pt-BR', {style: 'currency', currency: 'BRL'});
   say('Pronto. ' + Object.keys(tot).map(y => y + ': ' + tot[y].n + ' linhas, ' + fmt(tot[y].v)).join(' · ') + '.');

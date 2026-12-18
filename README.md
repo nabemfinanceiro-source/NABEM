@@ -37,3 +37,7 @@ delete from public.membros where email = 'pessoa@exemplo.com';                  
 `extrator.js` (minificado em `extrator.min.js`) roda dentro do Conta Azul, já logado, pelo favorito *NABEM ← Conta Azul* da tela *Carregar dados*. Ele gera o relatório *Análise por centros de custo*, por vencimento, do ano atual e do anterior, e agrupa os lançamentos por centro, categoria, descrição e mês de vencimento. O botão *Enviar para o NABEM Financeiro* manda os dados direto para o aplicativo, que mostra a prévia. Se o navegador bloquear o envio, use *Copiar dados* e cole (Ctrl+V) em *Carregar dados*. A planilha não tem datas: lançamentos que vierem dela aparecem como "Sem mês" no relatório mensal.
 
 Regras de natureza, iguais às da planilha: o centro *Banco e Aplicações* é aplicação financeira; os valores positivos de *Nota Fiscal Paulista* são receita de nota fiscal; os demais positivos são receita e os negativos, despesa.
+
+## Conciliação bancária
+
+Aba **Conciliação bancária**: envie o Excel do extrato do Itaú (*Extrato / Lançamentos*). O aplicativo cruza cada movimento com as parcelas do Conta Azul (valor + favorecido ou CPF/CNPJ + data ±10 dias), guarda o mês no Supabase (`conciliacoes`, `conciliacao_itens`) e permite revisar cada linha. As parcelas (`parcelas`) chegam pelo extrator v3 a cada carga do Conta Azul; nessa carga as conciliações dos últimos meses são cruzadas de novo, mantendo as revisões. **Baixar Excel** gera a planilha com filtro em todas as colunas (abas Resumo, Saídas, Entradas e Lotes no Conta Azul). Regras em `conciliacao.js`.
