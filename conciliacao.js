@@ -18,7 +18,7 @@
   const digits = s => String(s ?? '').replace(/\D/g, '');
   const STOP = new Set(('DA DE DO DAS DOS E EM NA NO PARA COM POR LTDA EIRELI EPP ME SA S A CIA SOCIEDADE SIMPLES ' +
     'PIX ENVIADO ENVIADA RECEBIDO RECEBIDA TED DOC TEF SISPAG PAGAMENTO PAGAMENTOS PAGTO PAG DEB DEBITO AUTOR AUT DA BOLETO BOLETOS ' +
-    'TAR TARIFA COD BARRAS INT CONTA CORRENTE TRANSF TRANSFERENCIA').split(' '));
+    'TAR TARIFA COD BARRAS INT CONTA CORRENTE TRANSF TRANSFERENCIA APLICACAO').split(' '));
   const COMUM = new Set(('SILVA SANTOS SOUZA SOUSA OLIVEIRA PEREIRA ALVES LIMA FERREIRA RODRIGUES GOMES COSTA RIBEIRO MARTINS CARVALHO ' +
     'ALMEIDA LOPES SOARES FERNANDES VIEIRA BARBOSA ROCHA DIAS NASCIMENTO ANDRADE MOREIRA NUNES MARQUES MACHADO MENDES FREITAS CARDOSO ' +
     'RAMOS GONCALVES SANTANA TEIXEIRA ARAUJO PINTO CORREIA ANTONIO JOSE MARIA JOAO ANA CARLOS PAULO LUIZ LUIS FRANCISCO MARCOS ' +
@@ -27,7 +27,8 @@
   const codes = s => norm(s).split(' ').filter(t => /^\d{5,}$/.test(t)).map(t => t.replace(/^0+/, ''));
   const near = (a, b) => {
     if (a === b) return true;
-    if (a.length >= 4 && b.length >= 4 && (a.startsWith(b) || b.startsWith(a))) return true;
+    if (a.length >= 4 && b.length >= 4 && Math.abs(a.length - b.length) <= 1 && (a.startsWith(b) || b.startsWith(a))) return true;
+    if (a.length >= 7 && b.length >= 7 && a.slice(0, 5) === b.slice(0, 5)) return true;
     if (Math.min(a.length, b.length) < 5 || Math.abs(a.length - b.length) > 1) return false;
     let i = 0, j = 0, e = 0;
     while (i < a.length && j < b.length) {
@@ -38,24 +39,28 @@
     return e + (a.length - i) + (b.length - j) <= 1;
   };
   const w = t => COMUM.has(t) ? 0.3 : 1;
+  const w2 = (a, b) => Math.min(w(a), w(b));
   // Semelhança entre o nome do extrato (A) e o nome no Conta Azul (B): peso dos nomes em comum sobre o peso do nome mais curto.
   function score(A, B) {
     if (!A.length || !B.length) return 0;
     let sh = 0, forte = false; const used = new Set();
     for (const a of A) {
       const k = B.findIndex((b, i) => !used.has(i) && near(a, b));
-      if (k >= 0) { used.add(k); sh += w(a); if (w(a) === 1) forte = true; }
+      if (k >= 0) { used.add(k); const x = w2(a, B[k]); sh += x; if (x === 1) forte = true; }
     }
-    if (!forte) return 0;
     const tot = Math.min(A.reduce((s, t) => s + w(t), 0), B.reduce((s, t) => s + w(t), 0));
+    // nomes só com palavras comuns (ex.: Paulo José dos Santos Gomes) valem quando batem por inteiro
+    if (!forte) return (used.size >= 3 && used.size >= Math.min(A.length, B.length)) ? 1 : 0;
     return sh / tot;
   }
   function sameName(m, p) {
     if (m.doc.length >= 11 && p.docD.length >= 11 && m.doc === p.docD) return true;
-    if (m.codes.length && p.codes.length) return m.codes.some(c => p.codes.includes(c));
+    // códigos de cliente/instalação (SABESP 0303477857, ELEKTRO 00001301): se os dois lados têm código, eles decidem
+    if (m.codes.length && p.codes.length) return m.codes.some(c => p.codes.some(d => d.includes(c) || c.includes(d)));
     if (score(m.tk, p.tkNome) >= 0.6) return true;
-    // sem razão social (débito automático, conta de consumo): procura o nome também na descrição da parcela
-    return !m.temNome && m.tk.length > 0 && score(m.tk, p.tkTudo) >= 0.6 && m.tk.some(t => p.tkTudo.some(b => near(t, b) && w(t) === 1));
+    // sem razão social (débito automático, conta de consumo): basta metade das palavras do histórico aparecer no nome ou na descrição da parcela
+    const pal = m.tk.filter(t => !/^\d+$/.test(t));
+    return !m.temNome && pal.length > 0 && pal.filter(t => p.tkTudo.some(b => near(t, b))).length >= Math.ceil(pal.length / 2);
   }
 
   // ---------- datas ----------
@@ -127,13 +132,14 @@
 
   const isBanco = (conta, banco) => !conta || (/ita/i.test(banco) ? /ita[uú]/i.test(conta) : true);
   function prepParcelas(parcelas, banco) {
-    const ok = parcelas.filter(p => isBanco(p.conta, banco));
+    const ok = banco ? parcelas.filter(p => isBanco(p.conta, banco)) : parcelas;
     const lista = ok.length ? ok : parcelas;
     return lista.map(p => ({...p, valor: +p.valor, ref: p.pag || p.venc, docD: digits(p.doc), tkNome: toks(p.nome), tkTudo: toks(p.nome + ' ' + p.descricao),
       codes: codes(p.nome + ' ' + p.descricao)}));
   }
-  const rot = p => [p.nome, p.descricao].filter(Boolean).join(' — ');
+  const rot = p => [p.nome, p.descricao].filter(Boolean).join(' — ') + (p.conta ? ` [${p.conta}]` : '');
   const cents = v => Math.round(Math.abs(v) * 100);
+  const igual = (a, b) => Math.abs(cents(a) - cents(b)) <= 5; // tolera até 5 centavos (ex.: 348,71 × 348,72)
 
   // ---------- cruzamento ----------
   // Regras (cada parcela do Conta Azul é usada uma única vez):
@@ -146,7 +152,8 @@
   // Entradas: só o L é procurado; o resto fica "em lote", e entradas altas (R$ 5.000 ou mais) sem lançamento são destacadas.
   function cruzar(extrato, parcelas, opt = {}) {
     const {info} = extrato, banco = info.banco;
-    const P = prepParcelas(parcelas, banco), usada = new Set();
+    // a parcela pode ter sido lançada no Conta Azul em outra conta (Banco do Brasil, Caixa…): procura em todas
+    const P = prepParcelas(parcelas, ''), usada = new Set();
     const seen = {};
     const movs = extrato.movs.map((m, i) => {
       const base = [info.mes, m.data, cents(m.valor) * Math.sign(m.valor), norm(m.nome || m.hist)].join('|');
@@ -165,9 +172,9 @@
     };
     const f = (sit, fn) => Object.assign(fn, {sit});
     const todos = () => true, saidas = m => m.valor < 0;
-    pass(todos, f(SIT.L, (m, p) => cents(p.valor) === cents(m.valor) && Math.abs(days(p.ref, m.data)) <= 10 && sameName(m, p)));
-    pass(todos, f(SIT.L, (m, p) => !p.pag && cents(p.valor) === cents(m.valor) && Math.abs(days(p.venc, m.data)) <= 45 && sameName(m, p)));
-    pass(saidas, f(SIT.V, (m, p) => cents(p.valor) === cents(m.valor) && Math.abs(days(p.ref, m.data)) <= 5));
+    pass(todos, f(SIT.L, (m, p) => igual(p.valor, m.valor) && Math.abs(days(p.ref, m.data)) <= 10 && sameName(m, p)));
+    pass(todos, f(SIT.L, (m, p) => !p.pag && igual(p.valor, m.valor) && Math.abs(days(p.venc, m.data)) <= 45 && sameName(m, p)));
+    pass(saidas, f(SIT.V, (m, p) => igual(p.valor, m.valor) && Math.abs(days(p.ref, m.data)) <= 5));
     pass(saidas, f(SIT.P, (m, p) => Math.abs(days(p.ref, m.data)) <= 10 && sameName(m, p)));
     pass(saidas, f(SIT.Q, (m, p) => { const d = days(p.ref, m.data); return d < -10 && d >= -75 && sameName(m, p); }));
     const alto = opt.alto ?? 5000;
